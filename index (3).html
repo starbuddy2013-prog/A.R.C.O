@@ -1,0 +1,3224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#05070a">
+  <title>ARCO: The Infinite Backrooms</title>
+  <meta name="claude:search" content="A first-person 3D exploration horror game prototype set in the lobby of ARCO, a research organization that explores an endless alternate dimension. Walk through a detailed headquarters with a reception desk, security checkpoint, glass walls, flickering fluorescent lights, working doors, office and lab corridors and staff. Works with keyboard and mouse, touch, or in a VR headset. Also known as Backrooms lobby, WebXR horror prototype.">
+  <style>
+:root { --y: #ffcc00; --bg: #05070a; --ink: #d7dde4; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+#app, #app canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+#overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(5,7,10,.55), rgba(5,7,10,.92)); backdrop-filter: blur(4px); z-index: 10; padding: 16px; }
+#overlay.hidden { display: none; }
+.card { width: min(560px, 100%); text-align: center; }
+.mark { font-size: 54px; color: var(--y); line-height: 1; }
+h1 { margin: 6px 0 0; font-size: 54px; letter-spacing: .35em; padding-left: .35em; color: #fff; }
+h2 { margin: 4px 0 0; font-size: 15px; letter-spacing: .42em; color: var(--y); font-weight: 600; }
+.tag { margin: 14px 0 20px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; opacity: .6; }
+#loading { font-size: 14px; opacity: .8; margin: 14px 0; }
+
+#actions { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.btn, #vr-slot button { appearance: none; border: 1px solid var(--y); background: rgba(255,204,0,.08); color: var(--y);
+  font: 600 14px/1 system-ui, sans-serif; letter-spacing: .14em; padding: 16px 26px; min-width: 300px; border-radius: 4px; cursor: pointer; }
+.btn:hover, #vr-slot button:hover { background: rgba(255,204,0,.2); }
+/* VRButton from three.js positions itself absolutely; pull it into our layout */
+#vr-slot button { position: static !important; width: auto !important; left: auto !important; bottom: auto !important;
+  opacity: 1 !important; padding: 16px 26px !important; background: rgba(255,204,0,.14) !important; color: var(--y) !important;
+  border: 1px solid var(--y) !important; border-radius: 4px !important; font: 600 14px/1 system-ui, sans-serif !important; letter-spacing: .14em; }
+
+#status { list-style: none; padding: 0; margin: 20px 0 0; font-size: 12px; opacity: .8; display: grid; gap: 4px; }
+#status .ok::before { content: "● "; color: #5fe08a; } #status .bad::before { content: "● "; color: #ff6b5b; } #status .warn::before { content: "● "; color: #ffcc00; }
+.help { margin-top: 18px; text-align: left; font-size: 12px; opacity: .85; }
+.help summary { cursor: pointer; text-align: center; letter-spacing: .12em; }
+.help table { margin-top: 8px; border-collapse: collapse; width: 100%; }
+.help th { text-align: left; white-space: nowrap; color: var(--y); padding: 5px 10px 5px 0; vertical-align: top; }
+.help td { padding: 5px 0; }
+code { background: rgba(255,255,255,.1); padding: 1px 5px; border-radius: 3px; }
+
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+#crosshair { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: rgba(255,255,255,.65); box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+#crosshair.hot { background: var(--y); transform: scale(1.8); }
+#prompt { position: absolute; left: 50%; top: calc(50% + 28px); transform: translateX(-50%); font-size: 15px; letter-spacing: .04em;
+  background: rgba(5,7,10,.7); padding: 6px 12px; border-radius: 3px; border-left: 3px solid var(--y); display: none; white-space: nowrap; }
+#toast { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); font-size: 14px; background: rgba(5,7,10,.82); padding: 9px 16px;
+  border: 1px solid rgba(255,204,0,.5); border-radius: 3px; opacity: 0; transition: opacity .25s; letter-spacing: .06em; }
+#toast.show { opacity: 1; }
+#stats { position: absolute; left: 10px; top: 10px; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #9fe9b5; text-shadow: 0 1px 2px #000; white-space: pre; }
+
+</style>
+
+  <!-- Three.js is loaded from a CDN through an import map: no install, no build step.
+       To go fully offline later, download these files into /vendor and change the two URLs. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="hud" hidden>
+    <div id="crosshair"></div>
+    <div id="prompt"></div>
+    <div id="toast"></div>
+    <div id="stats"></div>
+  </div>
+
+  <div id="overlay">
+    <div class="card">
+      <div class="mark">&#9693;</div>
+      <h1>ARCO</h1>
+      <h2>THE INFINITE BACKROOMS</h2>
+      <p class="tag">Headquarters Lobby &middot; Foundation Build v0.1</p>
+
+      <div id="loading">Building headquarters&hellip;</div>
+
+      <div id="actions" hidden>
+        <button id="btn-start" class="btn">ENTER (KEYBOARD / TOUCH)</button>
+        <div id="vr-slot"></div>
+      </div>
+
+      <ul id="status"></ul>
+
+      <details class="help">
+        <summary>Controls</summary>
+        <table>
+          <tr><th>Quest 3S</th><td>Left stick move &middot; Right stick snap-turn &middot; Trigger or A interact &middot; Left grip run</td></tr>
+          <tr><th>Desktop</th><td>WASD move &middot; Mouse look &middot; Shift run &middot; E or click interact &middot; Esc pause</td></tr>
+          <tr><th>Phone/Tablet</th><td>Left half drag = move &middot; Right half drag = look &middot; Tap right half = interact</td></tr>
+          <tr><th>Debug</th><td>Add <code>?debug=1</code> to the URL for an FPS / draw-call counter. <code>-</code> / <code>=</code> change exposure.</td></tr>
+        </table>
+      </details>
+    </div>
+  </div>
+
+  <noscript>This game needs JavaScript.</noscript>
+  <script type="module">
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const __m_config = (() => {
+// Central tuning knobs. Everything gameplay- or performance-related that you may want to tweak lives here.
+const params = new URLSearchParams(location.search);
+
+// Quality presets. Default is 'high'. If the Quest struggles, open the game with ?quality=low
+const PRESETS = {
+  low:  { tex: 512,  aniso: 2, vrScale: 0.9,  poolDesktop: 3, poolVR: 2, bump: false, ao: false, glow: false, trim: false },
+  high: { tex: 1024, aniso: 8, vrScale: 1.15, poolDesktop: 8, poolVR: 4, bump: true,  ao: true,  glow: true,  trim: true },
+};
+const q = PRESETS[params.get('quality')] || PRESETS.high;
+
+const CONFIG = {
+  q,
+  version: '0.1.0',
+  debug: params.has('debug'),
+
+  player: {
+    eyeHeight: 1.65,      // desktop/touch only. In VR the real headset height is used.
+    radius: 0.28,
+    walk: 1.9,            // m/s
+    run: 3.6,
+    snapTurn: Math.PI / 6, // 30 degrees
+    interactDist: 2.6,
+    clearance: 2,         // ARCO badge level. Doors can require more (see Door.js)
+  },
+
+  render: {
+    maxPixelRatio: 2,
+    vrFramebufferScale: q.vrScale, // sharper image in the headset (lower via ?quality=low)
+    foveation: 1.0,          // 0..1, 1 = most aggressive foveated rendering (big win on Quest)
+    far: 140,
+    exposure: parseFloat(params.get('exposure') || '1.0'),
+  },
+
+  lights: {
+    hemi: 1.15,
+    envIntensity: 0.55,
+    poolDesktop: q.poolDesktop,   // real point lights, moved onto the nearest ceiling fixtures
+    poolVR: q.poolVR,
+    poolRange: 11,
+    poolIntensity: 20,
+    color: 0xeef3ff,  // cool HQ white. (Backrooms levels will use sickly yellow for contrast.)
+  },
+
+  audio: { master: 0.9 },
+};
+
+return { CONFIG };
+})();
+
+const __m_core_Engine = (() => {
+
+
+
+const { CONFIG } = __m_config;
+/**
+ * Owns the renderer, scene, camera and the main loop.
+ * Other modules ("systems") register an update(dt, time) method and are called in order every frame,
+ * both on screen and inside a VR headset (renderer.setAnimationLoop handles both).
+ */
+class Engine {
+  constructor(parent) {
+    const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }));
+    r.setPixelRatio(Math.min(window.devicePixelRatio, CONFIG.render.maxPixelRatio));
+    r.setSize(window.innerWidth, window.innerHeight);
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = CONFIG.render.exposure;
+
+    // --- WebXR (VR) setup ---
+    r.xr.enabled = true;
+    r.xr.setReferenceSpaceType('local-floor');              // y = 0 is the real floor
+    r.xr.setFramebufferScaleFactor(CONFIG.render.vrFramebufferScale);
+    r.xr.setFoveation(CONFIG.render.foveation);             // renders edges of view at lower res: big Quest win
+
+    parent.appendChild(r.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.fog = new THREE.Fog(0x0b1220, 45, 120);
+    this.camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, CONFIG.render.far);
+
+    // Soft reflections + ambient fill for PBR materials (computed once, then free at runtime)
+    const pmrem = new THREE.PMREMGenerator(r);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = CONFIG.lights.envIntensity;
+    pmrem.dispose();
+    this.hemi = new THREE.HemisphereLight(0xdde8ff, 0x2a2c30, CONFIG.lights.hemi);
+    this.scene.add(this.hemi);
+
+    this.systems = [];
+    this._fogColor = new THREE.Color();
+    this.clock = new THREE.Clock();
+    this.time = 0;
+
+    window.addEventListener('resize', () => {
+      this.camera.aspect = window.innerWidth / window.innerHeight;
+      this.camera.updateProjectionMatrix();
+      r.setSize(window.innerWidth, window.innerHeight);
+    });
+  }
+
+  get isVR() { return this.renderer.xr.isPresenting; }
+
+  addSystem(system) { this.systems.push(system); return system; }
+
+  /** Switch the whole look at once (fog, ambient fill, reflections). `m` = { fog:[hex,near,far], hemi:[sky,ground,intensity], env } */
+  setMood(m) {
+    this.scene.fog.color.setHex(m.fog[0]); this.scene.fog.near = m.fog[1]; this.scene.fog.far = m.fog[2];
+    this.hemi.color.setHex(m.hemi[0]); this.hemi.groundColor.setHex(m.hemi[1]); this.hemi.intensity = m.hemi[2];
+    this.scene.environmentIntensity = m.env;
+  }
+
+  createVRButton() { return VRButton.createButton(this.renderer); }
+
+  start() {
+    this.renderer.setAnimationLoop(() => {
+      const dt = Math.min(this.clock.getDelta(), 0.1);
+      this.time += dt;
+      for (const s of this.systems) s.update(dt, this.time);
+      this.renderer.render(this.scene, this.camera);
+    });
+  }
+}
+
+return { Engine };
+})();
+
+const __m_core_Input = (() => {
+/**
+ * Turns keyboard / mouse / touch / Quest controllers into one simple per-frame "state" object.
+ * Nothing else in the game reads devices directly, so adding gamepads or hand tracking later is easy.
+ */
+const DEAD = 0.18;
+const dead = (v) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));
+
+class Input {
+  constructor(engine) {
+    this.engine = engine;
+    this.enabled = false;
+    this.isTouch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+    this.state = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, run: false, snap: 0, interact: false, interactHand: null };
+    this.keys = new Set();
+    this._lookX = 0; this._lookY = 0; this._interactQueued = false;
+    this._snapLatch = false; this._prevBtn = { left: false, right: false };
+    this._touch = { move: null, look: null };
+    this._bind();
+  }
+
+  get locked() { return document.pointerLockElement === this.engine.renderer.domElement; }
+  requestLock() { if (!this.isTouch) this.engine.renderer.domElement.requestPointerLock?.(); }
+
+  _bind() {
+    const el = this.engine.renderer.domElement;
+    window.addEventListener('keydown', (e) => {
+      this.keys.add(e.code);
+      if (e.code === 'KeyE' && this.enabled) this._interactQueued = true;
+      if (e.code === 'Minus') this.engine.renderer.toneMappingExposure *= 0.9;
+      if (e.code === 'Equal') this.engine.renderer.toneMappingExposure *= 1.1;
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('blur', () => this.keys.clear());
+
+    document.addEventListener('mousemove', (e) => {
+      if (!this.locked) return;
+      this._lookX += e.movementX * 0.0022; this._lookY += e.movementY * 0.0022;
+    });
+    el.addEventListener('mousedown', (e) => {
+      if (!this.enabled) return;
+      if (!this.locked) this.requestLock(); else if (e.button === 0) this._interactQueued = true;
+    });
+
+    // Touch: left half = move stick, right half = look, short tap on right half = interact
+    el.addEventListener('touchstart', (e) => {
+      if (!this.enabled) return;
+      for (const t of e.changedTouches) {
+        const rec = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, t0: performance.now(), moved: 0 };
+        if (t.clientX < window.innerWidth / 2) { if (!this._touch.move) this._touch.move = rec; }
+        else if (!this._touch.look) this._touch.look = rec;
+      }
+      e.preventDefault();
+    }, { passive: false });
+    el.addEventListener('touchmove', (e) => {
+      for (const t of e.changedTouches) {
+        const m = this._touch.move, l = this._touch.look;
+        if (m && t.identifier === m.id) { m.x = t.clientX; m.y = t.clientY; }
+        if (l && t.identifier === l.id) {
+          const dx = t.clientX - l.x, dy = t.clientY - l.y;
+          this._lookX += dx * 0.005; this._lookY += dy * 0.005;
+          l.moved += Math.abs(dx) + Math.abs(dy); l.x = t.clientX; l.y = t.clientY;
+        }
+      }
+      e.preventDefault();
+    }, { passive: false });
+    const end = (e) => {
+      for (const t of e.changedTouches) {
+        const m = this._touch.move, l = this._touch.look;
+        if (m && t.identifier === m.id) this._touch.move = null;
+        if (l && t.identifier === l.id) {
+          if (l.moved < 14 && performance.now() - l.t0 < 300) this._interactQueued = true;
+          this._touch.look = null;
+        }
+      }
+    };
+    el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
+  }
+
+  /** Call once per frame, before anything that reads `state`. */
+  update() {
+    const s = this.state;
+    s.interact = false; s.interactHand = null; s.snap = 0; s.lookX = 0; s.lookY = 0; s.moveX = 0; s.moveY = 0; s.run = false;
+    if (!this.enabled) { this._lookX = this._lookY = 0; this._interactQueued = false; return; }
+    if (this.engine.isVR) this._pollXR(); else this._pollDesktop();
+  }
+
+  _pollDesktop() {
+    const s = this.state, k = this.keys;
+    s.moveX = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
+    s.moveY = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
+    s.run = k.has('ShiftLeft') || k.has('ShiftRight');
+    const m = this._touch.move;
+    if (m) {
+      s.moveX = Math.max(-1, Math.min(1, (m.x - m.x0) / 55));
+      s.moveY = Math.max(-1, Math.min(1, -(m.y - m.y0) / 55));
+      s.run = Math.hypot(m.x - m.x0, m.y - m.y0) > 85;
+    }
+    s.lookX = this._lookX; s.lookY = this._lookY; this._lookX = this._lookY = 0;
+    if (this._interactQueued) { s.interact = true; this._interactQueued = false; }
+  }
+
+  _pollXR() {
+    const s = this.state, session = this.engine.renderer.xr.getSession();
+    if (!session) return;
+    for (const src of session.inputSources) {
+      const gp = src.gamepad, hand = src.handedness;
+      if (!gp || (hand !== 'left' && hand !== 'right')) continue;
+      const ax = gp.axes, x = ax[2] ?? ax[0] ?? 0, y = ax[3] ?? ax[1] ?? 0;
+      if (hand === 'left') {
+        s.moveX = dead(x); s.moveY = -dead(y);
+        s.run = !!gp.buttons[1]?.pressed;            // left grip = run
+      } else {
+        if (Math.abs(x) > 0.7 && !this._snapLatch) { s.snap = Math.sign(x); this._snapLatch = true; }
+        else if (Math.abs(x) < 0.3) this._snapLatch = false;
+      }
+      const pressed = !!(gp.buttons[0]?.pressed || gp.buttons[4]?.pressed);  // trigger or A/X
+      if (pressed && !this._prevBtn[hand]) { s.interact = true; s.interactHand = hand; }
+      this._prevBtn[hand] = pressed;
+    }
+  }
+}
+
+return { Input };
+})();
+
+const __m_core_utils = (() => {
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (t) => t * t * (3 - 2 * t);
+const faceTo = (x, z, tx, tz) => Math.atan2(tx - x, tz - z); // yaw so that local +Z points at target
+
+function angleDiff(a, b) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+/** Small deterministic PRNG (mulberry32) so levels/audio are identical every run. */
+function rng(seed = 1) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Word-wrap for canvas text. */
+function wrapText(ctx, text, maxWidth) {
+  const out = [];
+  for (const para of String(text).split('\n')) {
+    if (!para.trim()) { out.push(''); continue; }
+    let line = '';
+    for (const word of para.split(' ')) {
+      const test = line ? line + ' ' + word : word;
+      if (ctx.measureText(test).width > maxWidth && line) { out.push(line); line = word; }
+      else line = test;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+return { clamp, lerp, smooth, faceTo, angleDiff, rng, wrapText };
+})();
+
+const __m_core_Player = (() => {
+
+const { CONFIG } = __m_config;
+const { clamp } = __m_core_utils;
+/**
+ * The player is a "rig" (a group) that holds the camera.
+ * - Desktop/touch: we rotate the rig for yaw and the camera for pitch.
+ * - VR: the headset drives the camera; we move/rotate the rig to move the player through the world.
+ * Collision always tests the HEAD position, so physically walking in your room can't push you through walls.
+ */
+class Player {
+  constructor(engine, input, collision, audio) {
+    this.engine = engine; this.input = input; this.collision = collision; this.audio = audio;
+    this.camera = engine.camera;
+    this.rig = new THREE.Group();
+    this.rig.name = 'player-rig';
+    this.rig.add(this.camera);
+    engine.scene.add(this.rig);
+    this.camera.position.set(0, CONFIG.player.eyeHeight, 0);
+
+    this.yaw = 0; this.pitch = 0;
+    this.clearance = CONFIG.player.clearance;
+    this.surfaceAt = () => 'tile';
+    this._head = new THREE.Vector3(); this._fwd = new THREE.Vector3();
+    this._stride = 0; this.moving = false;
+    this.bob = 0;
+
+    const xr = engine.renderer.xr;
+    xr.addEventListener('sessionend', () => {
+      this.camera.position.set(0, CONFIG.player.eyeHeight, 0);
+      this.camera.rotation.set(0, 0, 0);
+      this.pitch = 0; this.yaw = this.rig.rotation.y;
+    });
+  }
+
+  get head() { return this.camera.getWorldPosition(this._head); }
+
+  teleport(x, z, yaw = 0) {
+    this.rig.position.set(x, 0, z);
+    this.yaw = yaw; this.rig.rotation.y = yaw; this.pitch = 0;
+  }
+
+  _rotateRigAround(angle) {
+    const h = this.head, rig = this.rig;
+    const dx = rig.position.x - h.x, dz = rig.position.z - h.z, c = Math.cos(angle), s = Math.sin(angle);
+    rig.position.x = h.x + dx * c + dz * s;
+    rig.position.z = h.z - dx * s + dz * c;
+    rig.rotation.y += angle;
+  }
+
+  update(dt, time) {
+    const s = this.input.state, vr = this.engine.isVR, P = CONFIG.player;
+
+    if (!vr) {
+      this.yaw -= s.lookX;
+      this.pitch = clamp(this.pitch - s.lookY, -1.45, 1.45);
+      this.rig.rotation.y = this.yaw;
+      this.camera.rotation.set(this.pitch, 0, 0);
+    } else if (s.snap) {
+      this._rotateRigAround(-s.snap * P.snapTurn);
+    }
+
+    // Walk direction follows where you are looking (head yaw), flattened onto the floor.
+    this.camera.getWorldDirection(this._fwd);
+    this._fwd.y = 0;
+    if (this._fwd.lengthSq() < 0.01) this._fwd.set(-Math.sin(this.rig.rotation.y), 0, -Math.cos(this.rig.rotation.y));
+    this._fwd.normalize();
+    const fx = this._fwd.x, fz = this._fwd.z, rx = -fz, rz = fx;
+
+    let mx = s.moveX, my = s.moveY;
+    const len = Math.hypot(mx, my);
+    if (len > 1) { mx /= len; my /= len; }
+    const speed = s.run ? P.run : P.walk;
+    const dx = (fx * my + rx * mx) * speed * dt, dz = (fz * my + rz * mx) * speed * dt;
+
+    const h = this.head, ox = h.x, oz = h.z;
+    const res = this.collision.resolve(ox + dx, oz + dz, P.radius);
+    this.rig.position.x += res.x - ox;
+    this.rig.position.z += res.z - oz;
+
+    const moved = Math.hypot(res.x - ox, res.z - oz);
+    this.moving = moved > 1e-4 && len > 0.05;
+    if (this.moving) {
+      this._stride += moved;
+      if (this._stride > (s.run ? 0.95 : 0.75)) {
+        this._stride = 0;
+        this.audio.step(this.surfaceAt(res.x, res.z));
+      }
+      if (!vr) { this.bob += moved * 7; this.camera.position.y = P.eyeHeight + Math.sin(this.bob) * 0.018; }
+    } else if (!vr) {
+      this.camera.position.y += (P.eyeHeight - this.camera.position.y) * Math.min(1, dt * 8);
+    }
+  }
+}
+
+return { Player };
+})();
+
+const __m_core_Collision = (() => {
+const { clamp } = __m_core_utils;
+/**
+ * Very cheap 2D (top-down) collision: axis-aligned boxes + moving circles (NPCs).
+ * The player is a circle that is pushed out of anything it overlaps.
+ * Height is ignored on purpose: it is fast and plenty for an indoor walking game.
+ */
+class CollisionWorld {
+  constructor() {
+    this.boxes = [];
+    this.circles = [];
+    this._out = { x: 0, z: 0 };
+  }
+
+  addAABB(minX, minZ, maxX, maxZ, owner = null) {
+    const b = { minX, minZ, maxX, maxZ, active: true, owner };
+    this.boxes.push(b);
+    return b;
+  }
+
+  addCircle(x, z, r, owner = null) {
+    const c = { x, z, r, active: true, owner };
+    this.circles.push(c);
+    return c;
+  }
+
+  resolve(x, z, r) {
+    for (let it = 0; it < 3; it++) {
+      let moved = false;
+      for (const b of this.boxes) {
+        if (!b.active) continue;
+        if (x < b.minX - r || x > b.maxX + r || z < b.minZ - r || z > b.maxZ + r) continue;
+        const cx = clamp(x, b.minX, b.maxX), cz = clamp(z, b.minZ, b.maxZ);
+        const dx = x - cx, dz = z - cz, d2 = dx * dx + dz * dz;
+        if (d2 >= r * r) continue;
+        if (d2 > 1e-8) {
+          const d = Math.sqrt(d2), k = (r - d) / d;
+          x += dx * k; z += dz * k;
+        } else {
+          const l = x - b.minX, rt = b.maxX - x, t = z - b.minZ, bt = b.maxZ - z, m = Math.min(l, rt, t, bt);
+          if (m === l) x = b.minX - r; else if (m === rt) x = b.maxX + r; else if (m === t) z = b.minZ - r; else z = b.maxZ + r;
+        }
+        moved = true;
+      }
+      for (const c of this.circles) {
+        if (!c.active) continue;
+        const dx = x - c.x, dz = z - c.z, rr = r + c.r, d2 = dx * dx + dz * dz;
+        if (d2 >= rr * rr || d2 < 1e-8) continue;
+        const d = Math.sqrt(d2), k = (rr - d) / d;
+        x += dx * k; z += dz * k; moved = true;
+      }
+      if (!moved) break;
+    }
+    this._out.x = x; this._out.z = z;
+    return this._out;
+  }
+
+  /** Top-down ray vs boxes. Returns the ray parameter t of the nearest hit (or Infinity). */
+  raycast(ox, oz, dx, dz, tMax, ignoreOwner = null) {
+    let best = Infinity;
+    for (const b of this.boxes) {
+      if (!b.active || (ignoreOwner && b.owner === ignoreOwner)) continue;
+      let t0 = -Infinity, t1 = Infinity, miss = false;
+      for (const [o, d, mn, mx] of [[ox, dx, b.minX, b.maxX], [oz, dz, b.minZ, b.maxZ]]) {
+        if (Math.abs(d) < 1e-9) { if (o < mn || o > mx) { miss = true; break; } }
+        else {
+          let a = (mn - o) / d, c = (mx - o) / d;
+          if (a > c) [a, c] = [c, a];
+          t0 = Math.max(t0, a); t1 = Math.min(t1, c);
+        }
+      }
+      if (miss || t1 < t0 || t0 < 0 || t0 > tMax) continue;
+      if (t0 < best) best = t0;
+    }
+    return best;
+  }
+}
+
+return { CollisionWorld };
+})();
+
+const __m_core_Audio = (() => {
+
+const { CONFIG } = __m_config;
+const { rng } = __m_core_utils;
+/**
+ * Atmospheric audio with ZERO audio files: every sound is synthesized once at startup into an AudioBuffer.
+ * (Later you can swap any name in `B` for a real recorded file without touching the rest of the game.)
+ * - Ambient loops: fluorescent hum, HVAC, a barely audible low "unease" tone.
+ * - Positional (3D) loops: voices/murmur, keyboard typing, machine hum. They get quieter with distance.
+ * - One-shots: footsteps (tile/carpet), doors, badge beeps, light zaps, PA chime, far-away thuds.
+ */
+
+// ---------- buffer helpers ----------
+function loopBuffer(ctx, seconds, gen, fade = 0.25) {
+  const sr = ctx.sampleRate, n = Math.round(sr * seconds), f = Math.round(sr * fade);
+  const raw = new Float32Array(n + f);
+  gen(raw, sr);
+  const buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) {           // cross-fade the tail into the head so the loop has no click
+    if (i < f) { const a = i / f; d[i] = raw[i] * a + raw[n + i] * (1 - a); } else d[i] = raw[i];
+  }
+  return buf;
+}
+function shotBuffer(ctx, seconds, gen) {
+  const sr = ctx.sampleRate, n = Math.round(sr * seconds), buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
+  gen(d, sr);
+  let pk = 0; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(d[i]));
+  if (pk > 0.9) { const k = 0.9 / pk; for (let i = 0; i < n; i++) d[i] *= k; }   // never clip
+  return buf;
+}
+const TAU = Math.PI * 2;
+
+function genHum(d, sr) {
+  const r = rng(1);
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr;
+    let v = 0.5 * Math.sin(TAU * 60 * t) + 0.28 * Math.sin(TAU * 120 * t) + 0.14 * Math.sin(TAU * 180 * t) + 0.07 * Math.sin(TAU * 300 * t);
+    v *= 1 + 0.04 * Math.sin(TAU * 0.25 * t);
+    d[i] = (v + (r() * 2 - 1) * 0.02) * 0.3;
+  }
+}
+function genHvac(d, sr) {
+  const r = rng(2); let last = 0, pw = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, w = r() * 2 - 1;
+    last = (last + 0.02 * w) / 1.02;
+    const hiss = (w - pw) * 0.012; pw = w;
+    d[i] = (last * 3.2 + hiss) * (0.8 + 0.2 * Math.sin(TAU * 0.125 * t)) * 0.7;
+  }
+}
+function genUnease(d, sr) {
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr;
+    d[i] = (Math.sin(TAU * 49 * t) + Math.sin(TAU * 49.6 * t) * 0.9 + 0.3 * Math.sin(TAU * 98.2 * t)) * 0.09;
+  }
+}
+/** Babble that sounds like distant conversation: pulse-train + noise through two moving formant filters. */
+function genMurmur(seed) {
+  return (d, sr) => {
+    const r = rng(seed);
+    let y1 = 0, y2 = 0, z1 = 0, z2 = 0, ph = 0, env = 0, target = 0, segEnd = 0, pitch = 120, c1 = 0, c2 = 0;
+    const rad = 0.985;
+    for (let i = 0; i < d.length; i++) {
+      if (i >= segEnd) {
+        const talking = r() > 0.3;
+        target = talking ? 0.5 + r() * 0.5 : 0;
+        segEnd = i + Math.floor(sr * (talking ? 0.09 + r() * 0.18 : 0.08 + r() * 0.5));
+        pitch = 105 + r() * 70;
+        c1 = 2 * rad * Math.cos(TAU * (350 + r() * 450) / sr);
+        c2 = 2 * rad * Math.cos(TAU * (900 + r() * 1500) / sr);
+      }
+      env += (target - env) * 0.0015;
+      ph += pitch / sr; if (ph >= 1) ph -= 1;
+      const ex = ((ph < 0.5 ? ph * 2 : (1 - ph) * 2) * 2 - 1) * 0.6 + (r() * 2 - 1) * 0.4;
+      const a = c1 * y1 - rad * rad * y2 + ex * 0.02; y2 = y1; y1 = a;
+      const b = c2 * z1 - rad * rad * z2 + ex * 0.02; z2 = z1; z1 = b;
+      d[i] = (a + 0.6 * b) * env;
+    }
+    let peak = 0; for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+    const k = peak > 0 ? 0.7 / peak : 1; for (let i = 0; i < d.length; i++) d[i] *= k;
+  };
+}
+function genTyping(d, sr) {
+  const r = rng(7); let p = Math.floor(sr * 0.3);
+  const click = (at) => {
+    const L = Math.floor(sr * 0.012);
+    for (let j = 0; j < L && at + j < d.length; j++) d[at + j] += (r() * 2 - 1) * Math.exp(-j / (sr * 0.0025)) * 0.5 + Math.sin(TAU * 700 * j / sr) * Math.exp(-j / (sr * 0.004)) * 0.2;
+  };
+  while (p < d.length - sr * 0.3) {
+    const keys = 6 + Math.floor(r() * 9);
+    for (let k = 0; k < keys; k++) { click(p); p += Math.floor(sr * (0.07 + r() * 0.09)); }
+    p += Math.floor(sr * (0.6 + r() * 1.6));
+  }
+}
+const genStepTile = (v) => (d, sr) => {
+  const r = rng(30 + v); let prev = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, w = r() * 2 - 1, hp = w - prev; prev = w;
+    d[i] = (hp * Math.exp(-t * 55) * 0.5 + Math.sin(TAU * (130 + v * 18) * t) * Math.exp(-t * 38) * 0.5);
+  }
+};
+const genStepCarpet = (v) => (d, sr) => {
+  const r = rng(50 + v); let lp = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr; lp += ((r() * 2 - 1) - lp) * 0.12;
+    d[i] = lp * Math.exp(-t * 28) * 0.9 + Math.sin(TAU * (85 + v * 8) * t) * Math.exp(-t * 26) * 0.3;
+  }
+};
+function genDoorOpen(d, sr) {
+  const r = rng(61); let ph = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, dur = d.length / sr;
+    const latch = t < 0.02 ? (r() * 2 - 1) * Math.exp(-t * 220) * 0.6 : 0;
+    ph += (150 + 55 * Math.sin(TAU * 1.1 * t)) / sr;
+    const saw = (ph % 1) * 2 - 1, bell = Math.pow(Math.sin(Math.PI * Math.min(1, t / dur)), 2);
+    d[i] = latch + saw * bell * 0.09 * (0.55 + 0.45 * Math.sin(TAU * 31 * t));
+  }
+}
+function genDoorClose(d, sr) {
+  const r = rng(62);
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr;
+    d[i] = Math.sin(TAU * 62 * t) * Math.exp(-t * 16) * 0.85 + (r() * 2 - 1) * Math.exp(-t * 90) * 0.3 +
+      (t > 0.16 && t < 0.18 ? (r() * 2 - 1) * 0.35 : 0);
+  }
+}
+function genSlide(d, sr) {
+  const r = rng(63); let lp = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, bell = Math.pow(Math.sin(Math.PI * Math.min(1, t / (d.length / sr))), 2);
+    lp += ((r() * 2 - 1) - lp) * 0.07;
+    d[i] = (lp * 1.2 + Math.sin(TAU * 210 * t) * 0.07) * bell * 0.6;
+  }
+}
+function genBeepOk(d, sr) {
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, f = t < 0.12 ? 1000 : t < 0.14 ? 0 : 1500;
+    const env = t < 0.12 ? 1 : t < 0.14 ? 0 : t < 0.27 ? 1 : 0;
+    d[i] = Math.sin(TAU * f * t) * env * 0.22;
+  }
+}
+function genBeepNo(d, sr) {
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr, on = t < 0.36 && Math.floor(t / 0.12) % 2 === 0;
+    d[i] = on ? Math.sign(Math.sin(TAU * 190 * t)) * 0.12 : 0;
+  }
+}
+function genZap(d, sr) {
+  const r = rng(71); let gate = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr;
+    if (i % Math.floor(sr * 0.015) === 0) gate = r() > 0.55 ? 1 : 0;
+    d[i] = ((r() * 2 - 1) * gate * 0.5 + Math.sin(TAU * 120 * t) * 0.3) * Math.exp(-t * 6);
+  }
+}
+function genChime(d, sr) {
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr; let v = 0;
+    for (const [f, at] of [[659.25, 0], [523.25, 0.65]]) {
+      const u = t - at; if (u < 0) continue;
+      v += Math.sin(TAU * f * u) * Math.exp(-u * 1.6) * 0.3 + Math.sin(TAU * f * 2.76 * u) * Math.exp(-u * 3.5) * 0.1;
+    }
+    d[i] = v;
+  }
+}
+function genThud(d, sr) {
+  const r = rng(81); let lp = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr; lp += ((r() * 2 - 1) - lp) * 0.02;
+    d[i] = (Math.sin(TAU * 44 * t) * 0.8 + lp * 2) * Math.exp(-t * 3);
+  }
+}
+
+class AudioSystem {
+  constructor(camera, scene) {
+    this.scene = scene;
+    this.listener = new THREE.AudioListener();
+    camera.add(this.listener);
+    this.listener.setMasterVolume(CONFIG.audio.master);
+    this.ctx = this.listener.context;
+    this.started = false; this.loops = []; this.clock = 0;
+    this._r = rng(99);
+
+    const c = this.ctx;
+    this.B = {
+      hum: loopBuffer(c, 4, genHum), hvac: loopBuffer(c, 8, genHvac), unease: loopBuffer(c, 10, genUnease),
+      murmur0: loopBuffer(c, 8, genMurmur(11)), murmur1: loopBuffer(c, 8, genMurmur(23)), murmur2: loopBuffer(c, 8, genMurmur(37)),
+      typing: loopBuffer(c, 6, genTyping),
+      step_tile0: shotBuffer(c, 0.2, genStepTile(0)), step_tile1: shotBuffer(c, 0.2, genStepTile(1)), step_tile2: shotBuffer(c, 0.2, genStepTile(2)),
+      step_carpet0: shotBuffer(c, 0.2, genStepCarpet(0)), step_carpet1: shotBuffer(c, 0.2, genStepCarpet(1)), step_carpet2: shotBuffer(c, 0.2, genStepCarpet(2)),
+      door_open: shotBuffer(c, 1.0, genDoorOpen), door_close: shotBuffer(c, 0.6, genDoorClose), slide: shotBuffer(c, 1.3, genSlide),
+      beep_ok: shotBuffer(c, 0.3, genBeepOk), beep_no: shotBuffer(c, 0.4, genBeepNo), zap: shotBuffer(c, 0.5, genZap),
+      chime: shotBuffer(c, 3.2, genChime), thud: shotBuffer(c, 2.2, genThud),
+    };
+
+    this.shot3d = Array.from({ length: 8 }, () => {
+      const a = new THREE.PositionalAudio(this.listener); a.setRefDistance(2); a.setRolloffFactor(1.4); scene.add(a); return a;
+    });
+    this.shot2d = Array.from({ length: 4 }, () => new THREE.Audio(this.listener));
+    this._i3 = 0; this._i2 = 0;
+    this._nextChime = 30 + this._r() * 30; this._nextThud = 80 + this._r() * 80;
+  }
+
+  /** Must be called from a click/tap/VR-session start (browsers block sound before a user gesture). */
+  start() {
+    this.ctx.resume?.();
+    if (this.started) return;
+    this.started = true;
+    for (const l of this.loops) if (!l.isPlaying) l.play();
+  }
+
+  ambient(name, volume = 0.3) {
+    const a = new THREE.Audio(this.listener);
+    a.setBuffer(this.B[name]); a.setLoop(true); a.setVolume(volume);
+    this.loops.push(a); if (this.started) a.play();
+    return a;
+  }
+
+  emitter(name, x, y, z, { volume = 1, ref = 2, rolloff = 1.6, max = 45 } = {}) {
+    const a = new THREE.PositionalAudio(this.listener);
+    a.setBuffer(this.B[name]); a.setLoop(true); a.setVolume(volume);
+    a.setRefDistance(ref); a.setRolloffFactor(rolloff); a.setMaxDistance(max);
+    a.offset = this._r() * (this.B[name].duration - 0.5);   // de-sync copies of the same buffer
+    a.position.set(x, y, z);
+    this.scene.add(a); this.loops.push(a);
+    if (this.started) a.play();
+    return a;
+  }
+
+  _fire(a, name, volume, rate) {
+    if (a.isPlaying) a.stop();
+    a.setBuffer(this.B[name]); a.setLoop(false); a.setVolume(volume); a.setPlaybackRate(rate); a.play();
+  }
+
+  /** One-shot at a 3D position (pass a THREE.Vector3 or {x,y,z}). */
+  playAt(name, pos, volume = 1, rate = 1) {
+    if (!this.started) return;
+    const a = this.shot3d[this._i3++ % this.shot3d.length];
+    a.position.set(pos.x, pos.y ?? 1.2, pos.z);
+    a.updateMatrixWorld(true);
+    this._fire(a, name, volume, rate);
+  }
+
+  play2D(name, volume = 1, rate = 1) {
+    if (!this.started) return;
+    this._fire(this.shot2d[this._i2++ % this.shot2d.length], name, volume, rate);
+  }
+
+  step(surface) {
+    this.play2D(`step_${surface === 'carpet' ? 'carpet' : 'tile'}${Math.floor(this._r() * 3)}`, 0.35, 0.92 + this._r() * 0.16);
+  }
+
+  update(dt) {
+    this.clock += dt;
+    if (this.clock > this._nextChime) { this._nextChime = this.clock + 45 + this._r() * 70; this.play2D('chime', 0.18, 1); }
+    if (this.clock > this._nextThud) { this._nextThud = this.clock + 90 + this._r() * 120; this.play2D('thud', 0.3, 0.85 + this._r() * 0.3); }
+  }
+}
+
+return { AudioSystem };
+})();
+
+const __m_ui_WorldLabel = (() => {
+
+const { wrapText } = __m_core_utils;
+/**
+ * A text panel that exists IN the 3D world (so it works inside a VR headset, where normal web pages can't be shown).
+ * Used for interaction prompts and for reading notes.
+ */
+class WorldLabel extends THREE.Mesh {
+  constructor({ width = 0.7, aspect = 0.5, px = 1024 } = {}) {
+    const canvas = document.createElement('canvas');
+    canvas.width = px; canvas.height = Math.round(px * aspect);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    super(new THREE.PlaneGeometry(width, width * aspect),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+    this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.tex = tex;
+    this.renderOrder = 999; this.visible = false; this._key = '';
+  }
+
+  setContent(title, body) {
+    const key = title + '\u0001' + body;
+    if (key === this._key) return;
+    this._key = key;
+    const { ctx, canvas } = this, s = canvas.width / 1024, W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(6,10,14,0.9)';
+    ctx.beginPath(); ctx.roundRect(4, 4, W - 8, H - 8, 22 * s); ctx.fill();
+    ctx.lineWidth = 5 * s; ctx.strokeStyle = '#ffcc00'; ctx.stroke();
+    ctx.textBaseline = 'alphabetic';
+    if (!title) {                                        // one-line prompt, centered
+      ctx.fillStyle = '#ffffff'; ctx.font = `600 ${Math.round(44 * s)}px system-ui, sans-serif`; ctx.textAlign = 'center';
+      ctx.fillText(body, W / 2, H / 2 + 15 * s, W - 40 * s);
+      this.tex.needsUpdate = true;
+      return;
+    }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffcc00'; ctx.font = `700 ${Math.round(52 * s)}px system-ui, sans-serif`;
+    ctx.fillText(title, 46 * s, 90 * s);
+    ctx.fillRect(46 * s, 108 * s, W - 92 * s, 3 * s);
+    ctx.fillStyle = '#e8edf2'; ctx.font = `${Math.round(38 * s)}px system-ui, sans-serif`;
+    const lines = wrapText(ctx, body, W - 92 * s);
+    let y = 168 * s;
+    for (const l of lines) { if (y > H - 30 * s) break; ctx.fillText(l, 46 * s, y); y += 52 * s; }
+    this.tex.needsUpdate = true;
+  }
+}
+
+return { WorldLabel };
+})();
+
+const __m_core_Interaction = (() => {
+
+const { CONFIG } = __m_config;
+const { WorldLabel } = __m_ui_WorldLabel;
+/**
+ * Anything you can use implements a tiny "handler":  { label(): string, interact(ctx): void, enabled?: boolean }
+ * and is registered with a mesh:  interaction.register(mesh, handler).
+ * Desktop: the crosshair ray. VR: the controller laser. Walls block the ray (so you can't open doors through walls).
+ */
+class Interaction {
+  constructor({ engine, player, input, collision, hud, audio, xr }) {
+    this.engine = engine; this.player = player; this.input = input; this.collision = collision;
+    this.hud = hud; this.xr = xr;
+    this.ctx = { player, hud, audio };
+    this.targets = [];
+    this.raycaster = new THREE.Raycaster();
+    this.o = new THREE.Vector3(); this.d = new THREE.Vector3(); this.cam = new THREE.Vector3();
+    this.vrLabel = new WorldLabel({ width: 0.5, aspect: 0.16, px: 768 });
+    engine.scene.add(this.vrLabel);
+  }
+
+  register(mesh, handler) {
+    mesh.userData.handler = handler;
+    this.targets.push(mesh);
+  }
+
+  _pick(origin, dir, maxDist) {
+    this.raycaster.set(origin, dir);
+    this.raycaster.far = maxDist;
+    for (const h of this.raycaster.intersectObjects(this.targets, false)) {
+      const handler = h.object.userData.handler;
+      if (handler.enabled === false) continue;
+      if (this.collision.raycast(origin.x, origin.z, dir.x, dir.z, h.distance - 0.03, handler) < Infinity) continue;
+      return { handler, point: h.point };
+    }
+    return null;
+  }
+
+  update() {
+    const st = this.input.state, vr = this.engine.isVR;
+    if (!this.input.enabled) return;
+    const maxDist = vr ? CONFIG.player.interactDist + 0.6 : CONFIG.player.interactDist;
+
+    let ok = true;
+    if (vr) ok = this.xr.getRay(st.interact && st.interactHand ? st.interactHand : 'right', this.o, this.d);
+    else { this.engine.camera.getWorldPosition(this.o); this.engine.camera.getWorldDirection(this.d); }
+    const pick = ok ? this._pick(this.o, this.d, maxDist) : null;
+
+    const label = pick ? pick.handler.label() : '';
+    if (vr) {
+      this.xr.setFocus(!!pick);
+      this.vrLabel.visible = !!pick;
+      if (pick) {
+        this.vrLabel.setContent('', label);
+        this.vrLabel.position.copy(pick.point); this.vrLabel.position.y += 0.14;
+        this.vrLabel.lookAt(this.engine.camera.getWorldPosition(this.cam));
+      }
+    } else {
+      this.vrLabel.visible = false;
+      this.hud.setPrompt(label ? `${label}   [E]` : '', !!pick);
+    }
+
+    if (st.interact) {
+      if (pick) pick.handler.interact(this.ctx);
+      else this.hud.closeNote();
+    }
+  }
+}
+
+return { Interaction };
+})();
+
+const __m_core_XRControllers = (() => {
+
+/**
+ * Quest Touch controllers: yellow hazmat gloves, a laser pointer on the right hand,
+ * and the player's ARCO ID badge strapped to the left forearm (raise your left hand to read it).
+ * Everything is parented to the player rig, so it moves with the player.
+ */
+class XRControllers {
+  constructor(engine, player, badgeTexture) {
+    this.engine = engine; this.badgeTexture = badgeTexture;
+    this.hands = { left: null, right: null };
+    this.lasers = {};
+    const xr = engine.renderer.xr;
+
+    for (let i = 0; i < 2; i++) {
+      const ctrl = xr.getController(i), grip = xr.getControllerGrip(i);
+      ctrl.addEventListener('connected', (e) => {
+        const hand = e.data.handedness;
+        if (hand !== 'left' && hand !== 'right') return;
+        this.hands[hand] = ctrl;
+        if (grip.userData.built) return;
+        grip.userData.built = true;
+        grip.add(this._glove(hand));
+        if (hand === 'right') { const l = this._laser(); ctrl.add(l); this.lasers.right = l; }
+        if (hand === 'left') grip.add(this._badge());
+      });
+      player.rig.add(ctrl); player.rig.add(grip);
+    }
+  }
+
+  _glove(hand) {
+    const g = new THREE.Group();
+    const yellow = new THREE.MeshStandardMaterial({ color: 0xe8b800, roughness: 0.65 });
+    const black = new THREE.MeshStandardMaterial({ color: 0x15181b, roughness: 0.6 });
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.05, 0.3, 12), yellow);
+    arm.rotation.x = Math.PI / 2; arm.position.set(0, 0.0, 0.2);
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.045, 12), black);
+    cuff.rotation.x = Math.PI / 2; cuff.position.set(0, 0, 0.065);
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.04, 0.1), yellow);
+    palm.position.set(0, 0.0, 0.0);
+    const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.06), yellow);
+    thumb.position.set(hand === 'left' ? 0.05 : -0.05, 0.0, -0.02);
+    g.add(arm, cuff, palm, thumb);
+    return g;
+  }
+
+  _laser() {
+    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }));
+    line.scale.z = 2.2;
+    return line;
+  }
+
+  _badge() {
+    const g = new THREE.Group();
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(0.075, 0.105),
+      new THREE.MeshBasicMaterial({ map: this.badgeTexture, toneMapped: false }));
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.004, 0.11), new THREE.MeshStandardMaterial({ color: 0x15181b }));
+    card.rotation.x = -Math.PI / 2; card.position.y = 0.0045;
+    g.add(back, card);
+    g.position.set(0, 0.055, 0.17);   // on top of the forearm
+    return g;
+  }
+
+  setFocus(hot) {
+    const l = this.lasers.right;
+    if (l) { l.material.color.set(hot ? 0xffcc00 : 0xffffff); l.material.opacity = hot ? 0.9 : 0.35; }
+  }
+
+  /** Fills origin/direction (world space) for a controller's pointing ray. */
+  getRay(hand, origin, dir) {
+    const c = this.hands[hand] || this.hands.right || this.hands.left;
+    if (!c) return false;
+    c.updateWorldMatrix(true, false);
+    origin.setFromMatrixPosition(c.matrixWorld);
+    dir.set(0, 0, -1).transformDirection(c.matrixWorld);
+    return true;
+  }
+}
+
+return { XRControllers };
+})();
+
+const __m_ui_HUD = (() => {
+const { WorldLabel } = __m_ui_WorldLabel;
+const { CONFIG } = __m_config;
+/** On-screen text (desktop/phone) + head-locked reading panel (works in VR too). */
+class HUD {
+  constructor(engine) {
+    this.engine = engine;
+    this.root = document.getElementById('hud');
+    this.crosshair = document.getElementById('crosshair');
+    this.promptEl = document.getElementById('prompt');
+    this.toastEl = document.getElementById('toast');
+    this.statsEl = document.getElementById('stats');
+    this._toastT = 0; this._noteT = 0; this._frames = 0; this._acc = 0;
+
+    // Panel glued to the camera, ~0.9 m in front of the eyes
+    this.note = new WorldLabel({ width: 0.8, aspect: 0.62 });
+    this.note.position.set(0, -0.02, -0.9);
+    engine.camera.add(this.note);
+  }
+
+  show(v) { this.root.hidden = !v; }
+  setPrompt(text, hot = false) {
+    this.promptEl.style.display = text ? 'block' : 'none';
+    if (text) this.promptEl.textContent = text;
+    this.crosshair.classList.toggle('hot', hot);
+  }
+  toast(msg, secs = 2.6) { this.toastEl.textContent = msg; this.toastEl.classList.add('show'); this._toastT = secs; }
+  showNote(title, text, secs = 16) { this.note.setContent(title, text); this.note.visible = true; this._noteT = secs; }
+  closeNote() { this.note.visible = false; this._noteT = 0; }
+
+  update(dt) {
+    if (this._toastT > 0 && (this._toastT -= dt) <= 0) this.toastEl.classList.remove('show');
+    if (this._noteT > 0 && (this._noteT -= dt) <= 0) this.note.visible = false;
+    if (CONFIG.debug) {
+      this._frames++; this._acc += dt;
+      if (this._acc > 0.5) {
+        const i = this.engine.renderer.info.render;
+        this.statsEl.textContent = `${Math.round(this._frames / this._acc)} fps\n${i.calls} draw calls\n${(i.triangles / 1000).toFixed(0)}k tris`;
+        this._frames = 0; this._acc = 0;
+      }
+    }
+  }
+}
+
+return { HUD };
+})();
+
+const __m_world_Textures = (() => {
+
+const { rng, wrapText } = __m_core_utils;
+const { CONFIG } = __m_config;
+/**
+ * All textures are drawn procedurally on <canvas> at startup: no image files to host or load.
+ * (Swap any of these for real photo textures later; the rest of the code only sees THREE.Texture objects.)
+ */
+function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+
+function tex(canvas, { repeat = true, srgb = true, aniso = 4 } = {}) {
+  const t = new THREE.CanvasTexture(canvas);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = aniso;
+  return t;
+}
+
+function noise(ctx, w, h, [r, g, b], amp, seed = 1) {
+  const img = ctx.createImageData(w, h), d = img.data, R = rng(seed);
+  for (let i = 0; i < w * h; i++) {
+    const n = (R() - 0.5) * 2 * amp;
+    d[i * 4] = r + n; d[i * 4 + 1] = g + n; d[i * 4 + 2] = b + n; d[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+function archMark(ctx, cx, cy, r, lw, color) {
+  ctx.strokeStyle = color; ctx.lineCap = 'butt';
+  ctx.lineWidth = lw; ctx.beginPath();
+  ctx.arc(cx, cy, r, Math.PI, 0); ctx.lineTo(cx + r, cy + r * 0.9);
+  ctx.moveTo(cx - r, cy); ctx.lineTo(cx - r, cy + r * 0.9); ctx.stroke();
+  ctx.lineWidth = lw * 0.55; ctx.beginPath(); ctx.arc(cx, cy, r * 0.55, Math.PI, 0); ctx.stroke();
+}
+
+/** A grid of small text labels packed into ONE texture, so hundreds of door/room signs cost a single draw call. */
+class LabelAtlas {
+  constructor(cols = 4, rows = 16, cw = 256, ch = 64) {
+    this.cols = cols; this.rows = rows; this.cw = cw; this.ch = ch; this.items = [];
+    [this.canvas, this.ctx] = cv(cols * cw, rows * ch);
+    this.texture = tex(this.canvas, { repeat: false });
+  }
+  add(text, style = {}) {
+    const i = this.items.length;
+    if (i >= this.cols * this.rows) throw new Error('LabelAtlas full: increase rows');
+    this.items.push({ text, style });
+    const col = i % this.cols, row = Math.floor(i / this.cols);
+    const e = 0.002;
+    return { u0: col / this.cols + e, u1: (col + 1) / this.cols - e, v0: 1 - (row + 1) / this.rows + e, v1: 1 - row / this.rows - e };
+  }
+  bake() {
+    const { ctx, cw, ch, cols } = this;
+    this.items.forEach((it, i) => {
+      const x = (i % cols) * cw, y = Math.floor(i / cols) * ch, s = it.style;
+      ctx.fillStyle = s.bg || '#15354f'; ctx.fillRect(x, y, cw, ch);
+      ctx.strokeStyle = s.border || 'rgba(255,255,255,.35)'; ctx.lineWidth = 3; ctx.strokeRect(x + 2, y + 2, cw - 4, ch - 4);
+      ctx.fillStyle = s.fg || '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      let size = 34; ctx.font = `700 ${size}px system-ui, Arial, sans-serif`;
+      while (ctx.measureText(it.text).width > cw - 20 && size > 12) { size -= 2; ctx.font = `700 ${size}px system-ui, Arial, sans-serif`; }
+      ctx.fillText(it.text, x + cw / 2, y + ch / 2 + 2);
+    });
+    this.texture.needsUpdate = true;
+  }
+}
+
+/** A sheet of paper (poster / memo) as a texture. */
+function makePaper(title, lines, { w = 512, h = 640, bg = '#f1ede0', band = '#ffcc00', ink = '#1d232a' } = {}) {
+  const [c, ctx] = cv(w, h);
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = band; ctx.fillRect(0, 0, w, h * 0.17);
+  ctx.fillStyle = '#10161c'; ctx.font = `800 ${Math.round(w * 0.075)}px system-ui, Arial, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const tl = wrapText(ctx, title, w - 50);
+  tl.slice(0, 2).forEach((l, i) => ctx.fillText(l, 26, h * 0.085 + (i - (Math.min(tl.length, 2) - 1) / 2) * w * 0.085));
+  ctx.fillStyle = ink; ctx.font = `${Math.round(w * 0.052)}px system-ui, Arial, sans-serif`; ctx.textBaseline = 'alphabetic';
+  let y = h * 0.27;
+  for (const l of wrapText(ctx, lines, w - 52)) { ctx.fillText(l, 26, y); y += w * 0.07; if (y > h - 24) break; }
+  return tex(c, { repeat: false });
+}
+
+function createTextures(renderer) {
+  const Q = CONFIG.q, S = Q.tex;
+  const aniso = Math.min(Q.aniso, renderer.capabilities.getMaxAnisotropy());
+  const T = {};
+
+  // --- surfaces ---
+  { const [c, x] = cv(S, S); noise(x, S, S, [72, 80, 90], 14, 3);
+    x.fillStyle = 'rgba(0,0,0,.07)'; for (let y = 0; y < S; y += 3 * S / 512) x.fillRect(0, y, S, Math.max(1, S / 512));
+    T.carpet = tex(c, { aniso }); }
+  { const [c, x] = cv(S, S); noise(x, S, S, [206, 201, 190], 9, 5);
+    const R = rng(6); x.strokeStyle = 'rgba(120,115,105,.12)'; x.lineWidth = 2 * S / 512;
+    for (let i = 0; i < 14; i++) { x.beginPath(); x.moveTo(R() * S, R() * S); x.bezierCurveTo(R() * S, R() * S, R() * S, R() * S, R() * S, R() * S); x.stroke(); }
+    x.strokeStyle = '#7d796f'; x.lineWidth = 6 * S / 512; x.strokeRect(0, 0, S, S);
+    T.tile = tex(c, { aniso });
+    if (Q.bump) {   // polished tile = glossy, grout lines = rough and recessed
+      const H = S / 2, lw = 8 * H / 512;
+      const [rc, rx] = cv(H, H); noise(rx, H, H, [52, 52, 52], 14, 7); rx.strokeStyle = '#f2f2f2'; rx.lineWidth = lw; rx.strokeRect(0, 0, H, H);
+      T.tileRough = tex(rc, { srgb: false, aniso });
+      const [bc, bx] = cv(H, H); noise(bx, H, H, [205, 205, 205], 10, 8); bx.strokeStyle = '#1a1a1a'; bx.lineWidth = lw; bx.strokeRect(0, 0, H, H);
+      T.tileBump = tex(bc, { srgb: false, aniso });
+    } }
+  { const W = Math.max(256, S / 2); const [c, x] = cv(W, W); noise(x, W, W, [220, 216, 204], 3.5, 8); T.wall = tex(c, { aniso }); }
+  { const [c, x] = cv(256, 256); noise(x, 256, 256, [232, 232, 226], 6, 9);
+    const R = rng(10); x.fillStyle = 'rgba(60,60,60,.35)'; for (let i = 0; i < 420; i++) x.fillRect(R() * 256, R() * 256, 1.6, 1.6);
+    x.strokeStyle = 'rgba(80,80,80,.6)'; x.lineWidth = 3; x.strokeRect(0, 0, 256, 256);
+    x.beginPath(); x.moveTo(128, 0); x.lineTo(128, 256); x.moveTo(0, 128); x.lineTo(256, 128); x.stroke();
+    T.ceiling = tex(c, { aniso }); }
+  { const [c, x] = cv(256, 256); x.fillStyle = '#7a5230'; x.fillRect(0, 0, 256, 256);
+    const R = rng(12); for (let i = 0; i < 256; i += 1 + Math.floor(R() * 3)) { x.fillStyle = `rgba(${R() > .5 ? '0,0,0' : '255,220,170'},${0.03 + R() * 0.09})`; x.fillRect(i, 0, 1 + R() * 2, 256); }
+    T.wood = tex(c, { aniso }); }
+  { const [c, x] = cv(256, 256); x.fillStyle = '#f2c200'; x.fillRect(0, 0, 256, 256); x.fillStyle = '#141414';
+    for (let i = -256; i < 512; i += 64) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 32, 0); x.lineTo(i + 32 + 256, 256); x.lineTo(i + 256, 256); x.fill(); }
+    T.hazard = tex(c, { aniso }); }
+  { const [c, x] = cv(256, 256); noise(x, 256, 256, [138, 140, 142], 16, 14); T.concrete = tex(c, { aniso }); }
+  { const [c, x] = cv(256, 256); noise(x, 256, 256, [40, 42, 46], 9, 15); T.asphalt = tex(c, { aniso }); }
+  { // the iconic Backrooms wallpaper, used only for the artifact in the lobby
+    const [c, x] = cv(256, 256); noise(x, 256, 256, [196, 172, 70], 7, 16);
+    x.fillStyle = 'rgba(120,100,20,.28)'; for (let i = 0; i < 256; i += 32) x.fillRect(i, 0, 8, 256);
+    T.wallpaper = tex(c, { aniso }); }
+
+  // --- ARCO branding ---
+  { const [c, x] = cv(2048, 640);
+    const g = x.createLinearGradient(0, 0, 0, 640); g.addColorStop(0, '#102233'); g.addColorStop(1, '#0a1520');
+    x.fillStyle = g; x.fillRect(0, 0, 2048, 640);
+    archMark(x, 330, 360, 200, 46, '#ffcc00');
+    x.fillStyle = '#ffffff'; x.font = '800 340px Helvetica, Arial, sans-serif'; x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.letterSpacing = '30px'; x.fillText('ARCO', 640, 430);
+    x.fillStyle = '#ffcc00'; x.font = '600 62px Helvetica, Arial, sans-serif'; x.letterSpacing = '16px';
+    x.fillText('EXPLORATION · RESEARCH · DOCUMENTATION', 650, 545);
+    T.logoWall = tex(c, { repeat: false, aniso }); }
+  { const [c, x] = cv(1024, 1024);
+    x.strokeStyle = 'rgba(16,48,78,.85)'; x.lineWidth = 16; x.beginPath(); x.arc(512, 512, 480, 0, Math.PI * 2); x.stroke();
+    x.lineWidth = 6; x.beginPath(); x.arc(512, 512, 440, 0, Math.PI * 2); x.stroke();
+    archMark(x, 512, 470, 190, 46, 'rgba(230,170,0,.95)');
+    x.fillStyle = 'rgba(16,48,78,.9)'; x.font = '800 150px Helvetica, Arial, sans-serif'; x.textAlign = 'center'; x.letterSpacing = '24px';
+    x.fillText('ARCO', 512, 800);
+    T.logoFloor = tex(c, { repeat: false, aniso }); }
+  { const [c, x] = cv(256, 256); x.fillStyle = '#0f2538'; x.fillRect(0, 0, 256, 256);
+    archMark(x, 128, 130, 78, 20, '#ffcc00'); T.logoMark = tex(c, { repeat: false }); }
+
+  // ID badge (shown on the player's left wrist in VR)
+  { const [c, x] = cv(256, 360); x.fillStyle = '#eef1f4'; x.fillRect(0, 0, 256, 360);
+    x.fillStyle = '#ffcc00'; x.fillRect(0, 0, 256, 76);
+    x.fillStyle = '#10161c'; x.font = '800 46px Helvetica, Arial, sans-serif'; x.textAlign = 'center'; x.fillText('ARCO', 128, 56);
+    x.fillStyle = '#9aa5ae'; x.fillRect(66, 92, 124, 124); x.fillStyle = '#6c7780'; x.beginPath(); x.arc(128, 140, 28, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.ellipse(128, 215, 52, 38, 0, Math.PI, 0); x.fill();
+    x.fillStyle = '#10161c'; x.font = '700 26px Helvetica, Arial, sans-serif'; x.fillText('EXPLORER', 128, 252);
+    x.font = '600 18px Helvetica, Arial, sans-serif'; x.fillText('ID 0417-X   ·   LV 2', 128, 278);
+    const R = rng(21); for (let i = 0; i < 52; i++) { x.fillStyle = '#10161c'; x.fillRect(30 + i * 3.8, 298, 1 + R() * 2, 40); }
+    T.badge = tex(c, { repeat: false }); }
+
+  // --- small utility textures ---
+  { const [c, x] = cv(4, 512); const g = x.createLinearGradient(0, 0, 0, 512);
+    g.addColorStop(0, '#04060e'); g.addColorStop(0.55, '#0f1a30'); g.addColorStop(0.78, '#2a3a58'); g.addColorStop(1, '#0a0d14');
+    x.fillStyle = g; x.fillRect(0, 0, 4, 512); T.sky = tex(c, { repeat: false }); }
+  { const [c, x] = cv(128, 128); const g = x.createRadialGradient(64, 64, 4, 64, 64, 62);
+    g.addColorStop(0, 'rgba(0,0,0,.6)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    T.blob = tex(c, { repeat: false }); }
+  { const [c, x] = cv(512, 320); x.fillStyle = '#f4f6f7'; x.fillRect(0, 0, 512, 320);
+    const R = rng(33); x.strokeStyle = '#2a5db0'; x.lineWidth = 3;
+    for (let i = 0; i < 7; i++) { x.beginPath(); let px = 30 + R() * 60, py = 40 + i * 38; x.moveTo(px, py); for (let k = 0; k < 8; k++) { px += 20 + R() * 28; x.lineTo(px, py + (R() - 0.5) * 12); } x.stroke(); }
+    x.strokeStyle = '#c0392b'; x.beginPath(); x.arc(400, 230, 45, 0, Math.PI * 2); x.stroke();
+    x.fillStyle = '#c0392b'; x.font = '700 26px system-ui'; x.fillText('LV 0 ?', 372, 238);
+    T.whiteboard = tex(c, { repeat: false }); }
+  { const [c, x] = cv(64, 64); x.fillStyle = '#ffe36a'; x.fillRect(0, 0, 64, 64); T.sticky = tex(c, { repeat: false }); }
+
+  { const [c, x] = cv(4, 128); const g = x.createLinearGradient(0, 0, 0, 128);   // top = clear, bottom = dark
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.55, 'rgba(0,0,0,.10)'); g.addColorStop(1, 'rgba(0,0,0,.42)');
+    x.fillStyle = g; x.fillRect(0, 0, 4, 128); T.aoStrip = tex(c, { repeat: false }); }
+  { const [c, x] = cv(128, 128); const g = x.createRadialGradient(64, 64, 2, 64, 64, 62);
+    g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(0.25, 'rgba(235,242,255,.35)'); g.addColorStop(1, 'rgba(235,242,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128); T.glow = tex(c, { repeat: false }); }
+
+  T.atlas = new LabelAtlas();
+  T.atlas.texture.anisotropy = aniso;
+  return T;
+}
+
+return { LabelAtlas, makePaper, createTextures };
+})();
+
+const __m_world_Materials = (() => {
+
+const { CONFIG } = __m_config;
+/**
+ * One shared material per look. Sharing is what lets Builder merge thousands of boxes into a handful of draw calls.
+ * `userData.uvScale` = how many metres one texture tile covers.
+ */
+function createMaterials(T) {
+  const std = (o, uv = 1) => { const m = new THREE.MeshStandardMaterial(o); m.userData.uvScale = uv; return m; };
+  const basic = (o) => new THREE.MeshBasicMaterial(o);
+  const Bm = CONFIG.q.bump;
+  const tileExtra = Bm ? { roughness: 1, roughnessMap: T.tileRough, bumpMap: T.tileBump, bumpScale: 0.8 } : {};
+
+  return {
+    carpet: std({ map: T.carpet, roughness: 0.96, ...(Bm ? { bumpMap: T.carpet, bumpScale: 0.6 } : {}) }, 2),
+    tile: std({ map: T.tile, roughness: 0.2, metalness: 0.05, ...tileExtra }, 1),
+    labTile: std({ map: T.tile, color: 0xe6eef4, roughness: 0.28, metalness: 0.02, ...tileExtra }, 1),
+    wall: std({ map: T.wall, roughness: 0.92, ...(Bm ? { bumpMap: T.wall, bumpScale: 0.25 } : {}) }, 2),
+    wallAccent: std({ color: 0x24465f, roughness: 0.85 }),
+    trim: std({ color: 0x1d2329, roughness: 0.6 }),
+    ceiling: std({ map: T.ceiling, roughness: 1, ...(Bm ? { bumpMap: T.ceiling, bumpScale: 0.5 } : {}) }, 1.2),
+    concrete: std({ map: T.concrete, roughness: 0.95 }, 4),
+    asphalt: std({ map: T.asphalt, roughness: 0.9 }, 4),
+    metal: std({ color: 0xa6aeb5, roughness: 0.32, metalness: 0.9 }),
+    darkMetal: std({ color: 0x23282d, roughness: 0.45, metalness: 0.7 }),
+    wood: std({ map: T.wood, roughness: 0.5 }, 1),
+    darkWood: std({ color: 0x3a2a20, roughness: 0.55 }),
+    plastic: std({ color: 0xe9ebec, roughness: 0.45 }),
+    counter: std({ color: 0xf2f4f5, roughness: 0.35 }),
+    black: std({ color: 0x101214, roughness: 0.55 }),
+    rubber: std({ color: 0x1a1b1c, roughness: 0.9 }),
+    fabricBlue: std({ color: 0x2f4b68, roughness: 0.95 }),
+    fabricGray: std({ color: 0x5c6670, roughness: 0.95 }),
+    fabricRed: std({ color: 0x7a2f2f, roughness: 0.95 }),
+    yellow: std({ color: 0xe8b800, roughness: 0.6 }),
+    red: std({ color: 0xb02a22, roughness: 0.5 }),
+    hazard: std({ map: T.hazard, roughness: 0.7 }, 0.6),
+    foliage: std({ color: 0x2f6a3a, roughness: 0.9 }),
+    planter: std({ color: 0xcfd3d6, roughness: 0.8 }),
+    whiteboard: std({ map: T.whiteboard, roughness: 0.3 }),
+    wallpaper: std({ map: T.wallpaper, roughness: 0.95 }, 0.5),
+    sticky: std({ map: T.sticky, roughness: 0.9 }),
+    paperWhite: std({ color: 0xf1efe6, roughness: 0.9 }),
+    liquid: new THREE.MeshStandardMaterial({ color: 0x3b9dd8, roughness: 0.2, transparent: true, opacity: 0.75 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0xa5c8da, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.17, depthWrite: false }),
+    glassTank: new THREE.MeshStandardMaterial({ color: 0x4fd6ff, emissive: 0x2299cc, emissiveIntensity: 0.9, roughness: 0.1, transparent: true, opacity: 0.35, depthWrite: false }),
+
+    // Level 0 (the Backrooms): same textures, tinted damp-yellow
+    l0carpet: std({ map: T.carpet, color: 0xc9b86a, roughness: 0.98, ...(Bm ? { bumpMap: T.carpet, bumpScale: 0.7 } : {}) }, 2),
+    l0ceiling: std({ map: T.ceiling, color: 0xe3d8a0, roughness: 1, ...(Bm ? { bumpMap: T.ceiling, bumpScale: 0.5 } : {}) }, 1.2),
+    l0water: new THREE.MeshStandardMaterial({ color: 0x4a5a3a, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.72, depthWrite: false }),
+
+    frame: std({ color: 0xd9d6cc, roughness: 0.55 }),
+    ao: new THREE.MeshBasicMaterial({ map: T.aoStrip, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+
+    // self-lit (ignore scene lighting)
+    screen: basic({ color: 0x5aa8ff, toneMapped: false }),
+    screenWarm: basic({ color: 0xffd58a, toneMapped: false }),
+    ledGreen: basic({ color: 0x38ff7a, toneMapped: false }),
+    ledRed: basic({ color: 0xff3b30, toneMapped: false }),
+    ledBlue: basic({ color: 0x3aa0ff, toneMapped: false }),
+    lampWarm: basic({ color: 0xffc27a, toneMapped: false }),
+    stripWarm: basic({ color: 0xffe0a0, toneMapped: false }),
+    logoWall: basic({ map: T.logoWall, toneMapped: false }),
+    logoMark: basic({ map: T.logoMark, toneMapped: false }),
+    logoFloor: new THREE.MeshStandardMaterial({ map: T.logoFloor, transparent: true, roughness: 0.25, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+    blob: new THREE.MeshBasicMaterial({ map: T.blob, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }),
+    atlas: new THREE.MeshStandardMaterial({ map: T.atlas.texture, emissive: 0xffffff, emissiveMap: T.atlas.texture, emissiveIntensity: 0.45, roughness: 0.6 }),
+
+    // per-vertex colour (used for NPCs and door leaves: one material, any colours)
+    vcolor: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05 }),
+    binders: [0x8a2f2f, 0x2f5b8a, 0x2f7a52, 0xc9a43a, 0x6a6f75].map((c) => std({ color: c, roughness: 0.8 })),
+  };
+}
+
+return { createMaterials };
+})();
+
+const __m_world_Builder = (() => {
+
+
+const { CONFIG } = __m_config;
+/**
+ * LEVEL BUILDER: the performance backbone for Quest.
+ * You describe the level with simple calls (box, wall, floor ...). Nothing is drawn individually:
+ * every static piece is collected and, at finalize(), merged into a few big meshes per material per ~14 m cell
+ * (so frustum culling still works). Result: hundreds of props, only dozens of draw calls.
+ * Pieces added inside `group('name', fn)` are merged separately so a whole room can be hidden at once.
+ */
+const CELL = 18;
+
+function boxUV(geo, w, h, d, scale) {
+  const uv = geo.attributes.uv, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) for (let i = 0; i < 4; i++) {
+    const k = f * 4 + i;
+    uv.setXY(k, (uv.getX(k) * dims[f][0]) / scale, (uv.getY(k) * dims[f][1]) / scale);
+  }
+}
+function scaleUV(geo, w, h, scale) {
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w) / scale, (uv.getY(i) * h) / scale);
+}
+
+class Builder {
+  constructor(root, collision, mats) {
+    this.root = root; this.collision = collision; this.m = mats;
+    this.atlas = null;
+    this.batches = new Map(); this.groups = new Map();
+    this.current = 'world';
+  }
+
+  group(name, fn) { const prev = this.current; this.current = name; try { fn(); } finally { this.current = prev; } }
+
+  getGroup(name) {
+    let g = this.groups.get(name);
+    if (!g) { g = new THREE.Group(); g.name = name; this.root.add(g); this.groups.set(name, g); }
+    return g;
+  }
+
+  _add(geo, mat, x, z) {
+    const key = this.current === 'world'
+      ? `world|${Math.floor(x / CELL)}|${Math.floor(z / CELL)}|${mat.uuid}`
+      : `${this.current}|${mat.uuid}`;
+    let e = this.batches.get(key);
+    if (!e) { e = { group: this.current, mat, geos: [] }; this.batches.set(key, e); }
+    e.geos.push(geo);
+  }
+
+  // ---------------- primitives (x,z = centre on the floor plane; y = bottom height) ----------------
+  box({ x = 0, y = 0, z = 0, w = 1, h = 1, d = 1, mat, ry = 0, collide = true, uv, owner = null }) {
+    const g = new THREE.BoxGeometry(w, h, d);
+    boxUV(g, w, h, d, uv ?? mat.userData.uvScale ?? 1);
+    if (ry) g.rotateY(ry);
+    g.translate(x, y + h / 2, z);
+    this._add(g, mat, x, z);
+    if (!collide) return null;
+    const c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry)), hw = (c * w + s * d) / 2, hd = (s * w + c * d) / 2;
+    return this.collision.addAABB(x - hw, z - hd, x + hw, z + hd, owner);
+  }
+
+  cyl({ x = 0, y = 0, z = 0, r = 0.5, rTop, h = 1, mat, seg = 14, collide = false }) {
+    const g = new THREE.CylinderGeometry(rTop ?? r, r, h, seg);
+    g.translate(x, y + h / 2, z);
+    this._add(g, mat, x, z);
+    return collide ? this.collision.addAABB(x - r, z - r, x + r, z + r) : null;
+  }
+
+  sphere({ x = 0, y = 0, z = 0, r = 0.5, mat, sx = 1, sy = 1, sz = 1 }) {   // y = centre
+    const g = new THREE.SphereGeometry(r, 12, 9);
+    g.scale(sx, sy, sz); g.translate(x, y, z);
+    this._add(g, mat, x, z);
+  }
+
+  /** Flat quad. rx/ry rotate it (default faces +Z). `rect` remaps UVs into a sub-rectangle (label atlas). */
+  plane({ x = 0, y = 0, z = 0, w = 1, h = 1, rx = 0, ry = 0, mat, rect = null }) {   // y = centre
+    const g = new THREE.PlaneGeometry(w, h);
+    if (rect) {
+      const uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, rect.u0 + uv.getX(i) * (rect.u1 - rect.u0), rect.v0 + uv.getY(i) * (rect.v1 - rect.v0));
+    }
+    if (rx) g.rotateX(rx);
+    if (ry) g.rotateY(ry);
+    g.translate(x, y, z);
+    this._add(g, mat, x, z);
+  }
+
+  /** A text sign (door numbers, warnings...). All signs share one atlas texture. */
+  label(text, x, y, z, ry, w = 0.5, h = 0.125, style) {
+    this.plane({ x, y, z, w, h, ry, mat: this.m.atlas, rect: this.atlas.add(text, style) });
+  }
+
+  floor(x0, z0, x1, z1, y, mat) {
+    const w = x1 - x0, d = z1 - z0, g = new THREE.PlaneGeometry(w, d);
+    g.rotateX(-Math.PI / 2); scaleUV(g, w, d, mat.userData.uvScale ?? 1);
+    g.translate((x0 + x1) / 2, y, (z0 + z1) / 2);
+    this._add(g, mat, (x0 + x1) / 2, (z0 + z1) / 2);
+  }
+
+  ceiling(x0, z0, x1, z1, y, mat) {
+    const w = x1 - x0, d = z1 - z0, g = new THREE.PlaneGeometry(w, d);
+    g.rotateX(Math.PI / 2); scaleUV(g, w, d, mat.userData.uvScale ?? 1);
+    g.translate((x0 + x1) / 2, y, (z0 + z1) / 2);
+    this._add(g, mat, (x0 + x1) / 2, (z0 + z1) / 2);
+  }
+
+  /**
+   * Straight wall with door/window openings.
+   * axis 'x': runs along X at z = at.   axis 'z': runs along Z at x = at.   from..to = extent along the axis.
+   * openings: [{ a, b, top }]  (a..b along the axis, doorway height `top`; solid header is built above).
+   */
+  wall({ axis = 'x', at, from, to, h = 2.8, t = 0.2, mat, openings = [], base = true }) {
+    const ops = [...openings].sort((p, q) => p.a - q.a);
+    const along = (a, b, y0, y1, m, thick, collide) => {
+      if (b - a < 0.001 || y1 - y0 < 0.001) return;
+      const mid = (a + b) / 2, len = b - a;
+      this.box(axis === 'x'
+        ? { x: mid, z: at, w: len, d: thick, y: y0, h: y1 - y0, mat: m, collide }
+        : { x: at, z: mid, w: thick, d: len, y: y0, h: y1 - y0, mat: m, collide });
+    };
+    const Q = CONFIG.q, FLIP = { u0: 0, u1: 1, v0: 1, v1: 0 };
+    const solid = (a, b) => {
+      along(a, b, 0, h, mat, t, true);
+      if (base) along(a, b, 0, 0.12, this.m.trim, t + 0.03, false);
+      if (Q.trim) along(a, b, h - 0.07, h, this.m.frame, t + 0.05, false);          // crown molding
+      if (Q.ao && b - a > 0.3) {                                                      // soft contact shadow where wall meets floor/ceiling
+        const mid = (a + b) / 2, len = b - a, off = t / 2 + 0.02;
+        for (const sd of [1, -1]) {
+          const p = axis === 'x' ? { x: mid, z: at + sd * off, ry: sd > 0 ? 0 : Math.PI } : { x: at + sd * off, z: mid, ry: sd > 0 ? Math.PI / 2 : -Math.PI / 2 };
+          this.plane({ ...p, y: 0.4, w: len, h: 0.8, mat: this.m.ao });
+          if (h < 3.5) this.plane({ ...p, y: h - 0.3, w: len, h: 0.6, mat: this.m.ao, rect: FLIP });
+        }
+      }
+    };
+    let cur = from;
+    for (const op of ops) {
+      solid(cur, op.a); along(op.a, op.b, op.top, h, mat, t, false); cur = op.b;
+      if (Q.trim && op.top <= 2.3 && op.b - op.a < 1.6) {                             // door frame
+        along(op.a - 0.07, op.a, 0, op.top + 0.07, this.m.frame, t + 0.05, false);
+        along(op.b, op.b + 0.07, 0, op.top + 0.07, this.m.frame, t + 0.05, false);
+        along(op.a - 0.07, op.b + 0.07, op.top, op.top + 0.07, this.m.frame, t + 0.05, false);
+      }
+    }
+    solid(cur, to);
+  }
+
+  /** Local frame helper so furniture can be described relative to its own centre and rotation. */
+  local(x, z, ry = 0) { return new Local(this, x, z, ry); }
+
+  // ---------------- finish ----------------
+  finalize() {
+    for (const [key, e] of this.batches) {
+      const geo = e.geos.length === 1 ? e.geos[0] : mergeGeometries(e.geos, false);
+      if (!geo) throw new Error(`Builder: merge failed for ${key} (mismatched attributes?)`);
+      const mesh = new THREE.Mesh(geo, e.mat);
+      mesh.name = key.split('|').slice(0, 3).join('|');
+      mesh.matrixAutoUpdate = false;
+      this.getGroup(e.group).add(mesh);
+      if (e.geos.length > 1) for (const g of e.geos) g.dispose();
+    }
+    this.batches.clear();
+  }
+}
+
+class Local {
+  constructor(b, x, z, ry) { this.b = b; this.x = x; this.z = z; this.ry = ry; this.c = Math.cos(ry); this.s = Math.sin(ry); }
+  p(lx, lz) { return [this.x + lx * this.c + lz * this.s, this.z - lx * this.s + lz * this.c]; }
+  box(lx, y, lz, w, h, d, mat, o = {}) { const [x, z] = this.p(lx, lz); this.b.box({ x, y, z, w, h, d, mat, ry: this.ry, collide: false, ...o }); return this; }
+  cyl(lx, y, lz, r, h, mat, o = {}) { const [x, z] = this.p(lx, lz); this.b.cyl({ x, y, z, r, h, mat, ...o }); return this; }
+  sphere(lx, y, lz, r, mat, o = {}) { const [x, z] = this.p(lx, lz); this.b.sphere({ x, y, z, r, mat, ...o }); return this; }
+  plane(lx, y, lz, w, h, mat, o = {}) { const [x, z] = this.p(lx, lz); this.b.plane({ x, y, z, w, h, mat, ry: this.ry, ...o }); return this; }
+}
+
+return { Builder };
+})();
+
+const __m_world_Lights = (() => {
+
+const { CONFIG } = __m_config;
+const { rng } = __m_core_utils;
+/**
+ * FLUORESCENT LIGHTING
+ * Drawing: all ceiling light panels are ONE InstancedMesh (1 draw call), some of them flicker.
+ * Lighting: real-time lights are expensive on Quest, so we keep a small fixed POOL of point lights and move them
+ * onto whichever ceiling panels are closest to the player (fading out/in so you never see a pop).
+ * No shadow maps (too costly for standalone VR). Known limitation: light can leak through thin walls.
+ */
+class LightSystem {
+  constructor(scene) {
+    this.scene = scene; this.fixtures = []; this.r = rng(5); this.mesh = null;
+    this.activeCount = CONFIG.lights.poolDesktop; this.intensity = CONFIG.lights.poolIntensity;
+    this._timer = 0; this._desired = new Set();
+    this.pool = Array.from({ length: CONFIG.lights.poolDesktop }, () => {
+      const light = new THREE.PointLight(CONFIG.lights.color, 0, CONFIG.lights.poolRange, 2);
+      scene.add(light);
+      return { light, fixture: null, fade: 0, leaving: true };
+    });
+  }
+
+  addPanel(x, y, z, w = 1.2, d = 0.6, { flicker = false, color = [1, 0.98, 0.93] } = {}) {
+    this.fixtures.push({ x, y, z, w, d, flicker, c: color, level: 1, burst: 0, next: 3 + this.r() * 12, dirty: false });
+  }
+
+  build(glowTex) {
+    const n = this.fixtures.length, dummy = new THREE.Object3D(), col = new THREE.Color();
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.04, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), n);
+    this.mesh.frustumCulled = false;
+    this.fixtures.forEach((f, i) => {
+      dummy.position.set(f.x, f.y, f.z); dummy.scale.set(f.w, 1, f.d); dummy.updateMatrix();
+      this.mesh.setMatrixAt(i, dummy.matrix);
+      this.mesh.setColorAt(i, col.setRGB(...f.c));
+      f.index = i;
+    });
+    this.scene.add(this.mesh);
+
+    if (CONFIG.q.glow && glowTex) {   // soft halo under every fixture (one extra draw call)
+      const g = new THREE.PlaneGeometry(1, 1); g.rotateX(Math.PI / 2);
+      this.glow = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, opacity: 0.55, toneMapped: false, fog: false }), n);
+      this.glow.frustumCulled = false; this.glow.renderOrder = 5;
+      this.fixtures.forEach((f, i) => {
+        dummy.position.set(f.x, f.y - 0.03, f.z); dummy.scale.set(f.w + 1.6, 1, f.d + 1.6); dummy.updateMatrix();
+        this.glow.setMatrixAt(i, dummy.matrix); this.glow.setColorAt(i, col.setRGB(1, 1, 1));
+      });
+      this.scene.add(this.glow);
+    }
+  }
+
+  /** Colour and strength of the real lights (HQ = cool white, Level 0 = sickly yellow). */
+  setTint(hex, intensity) { this.intensity = intensity; for (const p of this.pool) p.light.color.setHex(hex); }
+
+  /** Called when entering/leaving VR: fewer real lights in the headset. */
+  setPoolSize(n) { this.activeCount = Math.min(n, this.pool.length); }
+
+  update(dt, time, head, audio) {
+    const col = new THREE.Color();
+    let colorsDirty = false;
+
+    for (const f of this.fixtures) {
+      if (!f.flicker) continue;
+      if (f.burst > 0) {
+        f.burst -= dt;
+        f.level = this.r() > 0.5 ? 0.08 + this.r() * 0.35 : 1;
+        if (f.burst <= 0) { f.level = 1; f.next = time + 5 + this.r() * 16; }
+        f.dirty = true;
+      } else if (time > f.next) {
+        f.burst = 0.15 + this.r() * 0.5;
+        const dx = f.x - head.x, dz = f.z - head.z;
+        if (dx * dx + dz * dz < 18 * 18) audio.playAt('zap', { x: f.x, y: f.y, z: f.z }, 0.5);
+      }
+      if (f.dirty) {
+        f.dirty = false; colorsDirty = true;
+        this.mesh.setColorAt(f.index, col.setRGB(f.level * f.c[0], f.level * f.c[1], f.level * f.c[2]));
+        if (this.glow) this.glow.setColorAt(f.index, col.setRGB(f.level, f.level, f.level));
+      }
+    }
+    if (colorsDirty) { this.mesh.instanceColor.needsUpdate = true; if (this.glow) this.glow.instanceColor.needsUpdate = true; }
+
+    // choose the N nearest fixtures every 0.25 s
+    this._timer -= dt;
+    if (this._timer <= 0) {
+      this._timer = 0.25;
+      const scored = this.fixtures.map((f) => {
+        const dx = f.x - head.x, dy = f.y - head.y, dz = f.z - head.z;
+        return { f, d: dx * dx + dy * dy * 0.5 + dz * dz };
+      }).sort((a, b) => a.d - b.d).slice(0, this.activeCount);
+      this._desired = new Set(scored.map((s) => s.f));
+      for (const p of this.pool) if (p.fixture && !this._desired.has(p.fixture)) p.leaving = true;
+    }
+
+    const taken = new Set(this.pool.filter((p) => p.fixture && !p.leaving).map((p) => p.fixture));
+    this.pool.forEach((p, i) => {
+      const allowed = i < this.activeCount;
+      if (p.leaving || !allowed) {
+        p.fade = Math.max(0, p.fade - dt * 6);
+        if (p.fade === 0 && allowed) {
+          const next = [...this._desired].find((f) => !taken.has(f));
+          if (next) { p.fixture = next; p.leaving = false; taken.add(next); p.light.position.set(next.x, next.y - 0.35, next.z); }
+        }
+      } else p.fade = Math.min(1, p.fade + dt * 6);
+      p.light.intensity = p.fixture ? this.intensity * p.fade * p.fixture.level : 0;
+    });
+  }
+}
+
+return { LightSystem };
+})();
+
+const __m_data_story = (() => {
+// All readable text lives here so writers can edit story without touching engine code.
+
+const NAMES = ['Dr. Okafor', 'Dr. Lindqvist', 'Dr. Reyes', 'Dr. Tanaka', 'Dr. Haddad', 'Priya N.', 'Marcus T.', 'Elena V.',
+  'Sam W.', 'Jun K.', 'Alicia R.', 'Tobias B.', 'Noor A.', 'Dev P.', 'Carla M.', 'Ivo S.', 'Hana L.', 'Wes D.'];
+
+const NOTES = {
+  visitorLog: {
+    title: 'VISITOR LOG',
+    text: 'Mon  09:10  Inspector, Facilities  (escorted)\nMon  11:42  Courier, sealed case. DO NOT OPEN.\nTue  08:55  Dr. Reyes returned from Level 0 ... signed in twice?\nTue  14:20  "Team 7 family liaison" ... waiting.\n\nNote: if a visitor signs a name that is already on this page, call security.',
+  },
+  artifact: {
+    title: 'ARTIFACT #012',
+    text: 'Wallpaper fragment, Level 0.\nRecovered by Team 3. The pattern repeats every 11.4 cm. The yellow is not a pigment.\n\nStorage temperature has dropped 2 degrees since it arrived. Do not remove the case.',
+  },
+  directory: {
+    title: 'BUILDING DIRECTORY',
+    text: 'WEST WING (Corridor A)\n  Offices, Meeting Room, Break Room, Records, Supply\n\nEAST WING (Corridor B)  LV2 clearance\n  Labs 1-4, Briefing, Telemetry, Cryo Storage, Gear Lockers\n  Specimen Chamber (viewing only)\n\nEXPEDITION GATE  LV4 clearance',
+  },
+  expedition: {
+    title: 'EXPEDITION STATUS',
+    text: 'TEAM 3   Level 0   Returned\nTEAM 5   Level 1   Active\nTEAM 7   Level 3   NO SIGNAL\n\nTeam 7 check-in was due 3h ago.\nAll personnel: do not attempt contact on the open channel.',
+  },
+  memoHumidity: {
+    title: 'MEMO TO ALL STAFF',
+    text: 'Reminder: the entrance doors are badge-controlled. If your badge reads you in twice in a row, you are not you. Report to Security.\n\nAlso: stop leaving coffee cups near the Level 0 gate. Something keeps drinking them.',
+  },
+  officeA: { title: 'STICKY NOTE', text: 'If someone calls your name from the next corridor and you are alone, do not answer. Do not even turn around.' },
+  officeB: { title: 'STICKY NOTE', text: 'Day 41 of re-counting the ceiling tiles in Level 0 footage. The number is different every time. Is the footage changing?' },
+  officeC: { title: 'HANDWRITTEN NOTE', text: 'Reyes says the hum stops right before the lights go out. Reyes also says it stopped in the lobby yesterday. Nothing happened. Yet.' },
+  records: { title: 'INDEX CARD', text: 'RECORDS RULE 1: Nothing leaves this room that has a date after today.' },
+  lab: { title: 'LAB BOOK', text: 'Sample 12-C: moisture in a sealed jar, collected from a room with no water. It keeps getting heavier.' },
+  telemetry: { title: 'TELEMETRY LOG', text: 'Anomaly index 0.42 and rising.\nTeam 7 beacon last seen at a depth that does not exist on any map.\nBeacon is still transmitting. It is transmitting our own lobby audio.' },
+  chamber: { title: 'SPECIMEN CHAMBER', text: 'VIEWING ONLY. Do not tap on the glass.\nIf the tank light turns off, leave the corridor calmly and tell Security.' },
+};
+
+const CHATTER = {
+  receptionist: [
+    'Welcome to ARCO. Please keep your badge visible at all times.',
+    'Team 7 still has not checked in. Please do not ask security about it.',
+    'The Expedition Gate needs level four clearance. You are level two. Nice suit, though.',
+  ],
+  security: [
+    'Badge on the reader, please. Both lanes work.',
+    'Scanner has been picking up something faint all morning. Probably nothing.',
+    'Stay out of the east wing after hours. The lights there like to flicker.',
+  ],
+  scientist: [
+    'The readings keep drifting. I am starting to think the room is changing, not the instruments.',
+    'Do not trust any corridor that looks too familiar.',
+    'Sample 12-C is heavier again. I am not weighing it a fourth time.',
+  ],
+  employee: [
+    'Do you hear that hum? Everyone says it is the HVAC.',
+    'I counted the ceiling tiles twice and got different numbers. Do not tell Facilities.',
+    'Be careful out there. And come back. People tend not to count.',
+  ],
+  explorer: [
+    'Suit check done. Seals good. Always do a seal check, every time.',
+    'Rule one: never run. Rule two: never look back. Rule three: you will forget rule one.',
+    'Level 0 smells like damp carpet and old fluorescent lights. You will not enjoy it.',
+  ],
+};
+
+const BULLETINS = [
+  'BACKROOMS SURVEY: LEVEL 0 MAPPED 4,812 ROOMS',
+  'SAFETY: ALWAYS SEAL-CHECK YOUR SUIT BEFORE THE GATE',
+  'TEAM 7 OVERDUE. FAMILY LIAISON AVAILABLE AT RECEPTION',
+  'FACILITIES: LOBBY LIGHTS WILL FLICKER. THIS IS KNOWN',
+  'REMINDER: SIGN IN ONCE. ONLY ONCE.',
+];
+
+// ---- Level 0 (the Backrooms) ----
+Object.assign(NOTES, {
+  entryNote: { title: 'FIELD CARD: LEVEL 0', text: 'ENTRY POINT. The return door is behind you.\n\n1. Stay quiet.\n2. Mark every corner.\n3. If the hum stops, stop walking.\n4. If you find the Expedition Gate again from the far side, do not use it.\n\nSurvey radius: unknown.' },
+  team7a: { title: 'TEAM 7  /  LOG 01', text: 'Gate closed behind us at 08:02. Camp set at the first big junction. Cora wants to tape every corner. Good.\n\nThe carpet is damp but there is no leak. We checked twice.' },
+  team7b: { title: 'TEAM 7  /  LOG 04', text: 'The lights never go out here, but they never feel like they are on for us.\n\nDev says the buzzing changes pitch when you stop walking. I tested it. He is right.' },
+  team7c: { title: 'TEAM 7  /  LOG 09', text: 'Found the pillar hall to the east. 49 pillars. Counted again: 50. A third time with Cora: 49.\n\nWe are not going back in to count.' },
+  team7d: { title: 'TEAM 7  /  LOG 12', text: 'Someone is wearing Reyes\'s voice on the radio. Reyes is standing next to me and he heard it too.\n\nIf you read this: do not answer the radio. Do not go to the flooded rooms.\n\nWe went to the flooded rooms.' },
+  floodNote: { title: 'WATERLOGGED CLIPBOARD', text: 'Water level: 14 cm.\nYesterday: 14 cm.\nDay before: 14 cm.\n\nIt is not rising and it is not draining. Where does it come from? Where does it go?' },
+  wrongLog: { title: 'VISITOR LOG', text: 'Today  09:10   YOU\nTime out:  ____\n\nYou have not signed this. Someone signed it for you, in your handwriting.' },
+  vendingNote: { title: 'OUT OF ORDER', text: 'Every slot holds a can of almond water. Every can is cold.\n\nThe machine has never been plugged in.' },
+  pillarNote: { title: 'STICKY NOTE', text: '49? 50?\nCount with someone.\nDo not count alone.' },
+});
+
+return { NAMES, NOTES, CHATTER, BULLETINS };
+})();
+
+const __m_world_Screens = (() => {
+
+const { BULLETINS } = __m_data_story;
+const { rng } = __m_core_utils;
+/** Small animated monitors (news, expedition status, CCTV, telemetry). Each redraws its canvas twice a second. */
+const DRAW = {
+  bulletin(ctx, w, h, t) {
+    ctx.fillStyle = '#0a1a2c'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ffcc00'; ctx.fillRect(0, 0, w, h * 0.14);
+    ctx.fillStyle = '#10161c'; ctx.font = `800 ${h * 0.09}px system-ui`; ctx.textAlign = 'left'; ctx.fillText('ARCO NEWS NETWORK', 14, h * 0.1);
+    ctx.fillStyle = '#fff'; ctx.font = `700 ${h * 0.085}px system-ui`;
+    const msg = BULLETINS[Math.floor(t / 6) % BULLETINS.length], words = msg.split(' ');
+    let line = '', y = h * 0.34;
+    for (const wd of words) { const test = line + wd + ' '; if (ctx.measureText(test).width > w - 30) { ctx.fillText(line, 14, y); line = wd + ' '; y += h * 0.1; } else line = test; }
+    ctx.fillText(line, 14, y);
+    ctx.fillStyle = '#17304a'; ctx.fillRect(0, h * 0.86, w, h * 0.14);
+    ctx.fillStyle = '#9fd0ff'; ctx.font = `${h * 0.07}px system-ui`;
+    ctx.fillText('LIVE · LEVEL 0 SURVEY · HUMIDITY 62% · STAY BEHIND THE YELLOW LINE · ', w - ((t * 60) % (w * 2.4)), h * 0.95);
+  },
+  expedition(ctx, w, h, t) {
+    ctx.fillStyle = '#07121c'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ffcc00'; ctx.font = `800 ${h * 0.09}px system-ui`; ctx.textAlign = 'left'; ctx.fillText('EXPEDITION STATUS', 14, h * 0.11);
+    const rows = [['TEAM 3', 'LV 0', 'RETURNED', '#5fe08a'], ['TEAM 5', 'LV 1', 'ACTIVE', '#5fb7ff'], ['TEAM 7', 'LV 3', 'NO SIGNAL', '#ff5b4b']];
+    ctx.font = `700 ${h * 0.075}px ui-monospace, Consolas, monospace`;
+    rows.forEach((r, i) => {
+      const y = h * (0.3 + i * 0.17);
+      ctx.fillStyle = '#9fb3c4'; ctx.fillText(r[0], 14, y); ctx.fillText(r[1], w * 0.3, y);
+      const blink = r[2] === 'NO SIGNAL' && Math.floor(t * 2) % 2 === 0;
+      ctx.fillStyle = blink ? '#3a1410' : r[3]; ctx.fillText(r[2], w * 0.5, y);
+    });
+    const s = Math.floor(t) + 11564; ctx.fillStyle = '#ff5b4b';
+    ctx.fillText(`T7 OVERDUE +${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`, 14, h * 0.88);
+  },
+  cctv(ctx, w, h, t) {
+    const R = rng(Math.floor(t * 2) + 3);
+    ctx.fillStyle = '#0b100c'; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#1f3a24'; ctx.lineWidth = 2; ctx.strokeRect(w / 2, 0, 0, h); ctx.strokeRect(0, h / 2, w, 0);
+    for (let q = 0; q < 4; q++) {
+      const ox = (q % 2) * w / 2, oy = Math.floor(q / 2) * h / 2;
+      ctx.fillStyle = 'rgba(120,200,130,.14)'; for (let i = 0; i < 40; i++) ctx.fillRect(ox + R() * w / 2, oy + R() * h / 2, 3 + R() * 10, 1);
+      ctx.fillStyle = '#7bd88a'; ctx.font = `${h * 0.06}px ui-monospace, monospace`; ctx.textAlign = 'left';
+      ctx.fillText(`CAM 0${q + 1}`, ox + 6, oy + h * 0.07);
+    }
+  },
+  telemetry(ctx, w, h, t) {
+    ctx.fillStyle = '#06100f'; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#3cf0b0'; ctx.lineWidth = 2; ctx.beginPath();
+    for (let x = 0; x < w; x += 4) { const y = h * 0.5 + Math.sin(x * 0.04 + t * 2) * h * 0.18 + Math.sin(x * 0.13 - t * 5) * h * 0.06; x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.stroke();
+    ctx.fillStyle = '#3cf0b0'; ctx.font = `700 ${h * 0.09}px ui-monospace, monospace`; ctx.textAlign = 'left';
+    ctx.fillText(`ANOMALY INDEX ${(0.42 + Math.sin(t * 0.3) * 0.03).toFixed(2)}`, 14, h * 0.12);
+    ctx.fillStyle = '#ff5b4b'; ctx.fillText('BEACON T7: RX OK', 14, h * 0.94);
+  },
+};
+
+class Screens {
+  constructor(scene) { this.scene = scene; this.list = []; this._acc = 99; this.t = 0; }
+
+  /** Returns a mesh; caller positions/rotates it (it faces +Z by default). */
+  create(kind, w, h, px = 512) {
+    const canvas = document.createElement('canvas'); canvas.width = px; canvas.height = Math.round(px * h / w);
+    const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+    this.scene.add(mesh);
+    this.list.push({ kind, canvas, ctx: canvas.getContext('2d'), tex, mesh });
+    return mesh;
+  }
+
+  update(dt) {
+    this.t += dt; this._acc += dt;
+    if (this._acc < 0.5) return;
+    this._acc = 0;
+    for (const s of this.list) {
+      if (!s.mesh.visible) continue;
+      DRAW[s.kind](s.ctx, s.canvas.width, s.canvas.height, this.t);
+      s.tex.needsUpdate = true;
+    }
+  }
+}
+
+return { Screens };
+})();
+
+const __m_world_geo = (() => {
+
+const _col = new THREE.Color(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(),
+  _p = new THREE.Vector3(), _s = new THREE.Vector3();
+
+/** Clone a geometry, transform it, and bake a flat colour into vertex colours (so many parts share one material). */
+function cg(geo, color, { p = [0, 0, 0], s = [1, 1, 1], r = [0, 0, 0] } = {}) {
+  const g = geo.clone();
+  _m.compose(_p.set(...p), _q.setFromEuler(_e.set(...r)), _s.set(...s));
+  g.applyMatrix4(_m);
+  _col.set(color);
+  const n = g.attributes.position.count, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { a[i * 3] = _col.r; a[i * 3 + 1] = _col.g; a[i * 3 + 2] = _col.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  return g;
+}
+
+return { cg };
+})();
+
+const __m_world_NPC = (() => {
+
+
+const { cg } = __m_world_geo;
+const { NAMES, CHATTER } = __m_data_story;
+const { rng, angleDiff, clamp } = __m_core_utils;
+/**
+ * ARCO staff. Each person is a tiny skeleton of groups (hips > arms/legs/neck) with only ~10 meshes,
+ * all sharing ONE vertex-coloured material. Roles change clothes; poses change animation:
+ *   stand | talk | sit | walk (follows waypoints, pauses, turns, stops for the player)
+ * Staff glance at you when you get close. Talk to them (interact) for story hints.
+ */
+const SKIN = [0xf1c8a5, 0xe0ac82, 0xc68863, 0x9a6a47, 0x6f4a32, 0xf6d7bf];
+const HAIR = [0x1b1612, 0x3a2a1c, 0x6b4a2b, 0x9a7a4a, 0x7a7a7a, 0x0d0d0d, 0xb5651d];
+const SHIRT = [0x3d5a80, 0x6b705c, 0x7a3e48, 0x4a6a6a, 0xb08968, 0x5c6a8a, 0x8d8d8d];
+const PANTS = [0x2b2f36, 0x3a3f47, 0x4b4538, 0x20242a];
+const ROLE_LABEL = { scientist: 'Research Scientist', security: 'Security Officer', receptionist: 'Reception', explorer: 'Exploration Team', employee: 'ARCO Staff' };
+
+const cyl = (rt, rb, h, seg = 10) => new THREE.CylinderGeometry(rt, rb, h, seg);
+const sph = (r, seg = 12, rings = 10) => new THREE.SphereGeometry(r, seg, rings);
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const merge = (parts) => { const g = mergeGeometries(parts, false); parts.forEach((p) => p.dispose()); return g; };
+
+function outfit(role, R) {
+  const pick = (a) => a[Math.floor(R() * a.length)];
+  switch (role) {
+    case 'scientist': return { top: 0xf2f4f5, sleeve: 0xf2f4f5, pants: pick(PANTS), shoe: 0x1a1a1a, coat: true, accent: pick([0x3b6ea5, 0x8a3b3b, 0x3b8a5a]) };
+    case 'security': return { top: 0x1c2733, sleeve: 0x1c2733, pants: 0x141b24, shoe: 0x0d0d0d, cap: 0x131c26, belt: true };
+    case 'receptionist': return { top: 0x1f3347, sleeve: 0x1f3347, pants: 0x1f3347, shoe: 0x222222, accent: 0xf1f1f1 };
+    case 'explorer': return { top: 0xe8b800, sleeve: 0xe8b800, pants: 0xe8b800, shoe: 0x16181a, suit: true };
+    default: return { top: pick(SHIRT), sleeve: pick(SHIRT), pants: pick(PANTS), shoe: 0x1f1f1f, accent: 0xffffff };
+  }
+}
+
+function buildGeometries(role, R) {
+  const o = outfit(role, R), skin = SKIN[Math.floor(R() * SKIN.length)], hair = HAIR[Math.floor(R() * HAIR.length)];
+  o.sleeve = o.coat || o.suit || role === 'security' ? o.sleeve : o.top;     // sleeves match the top for simplicity
+  const fat = o.suit ? 1.14 : 1, hand = o.suit ? 0x16181a : skin;
+
+  // --- torso / pelvis / neck / coat ---
+  const body = [
+    cg(cyl(0.16, 0.165, 0.2), o.pants, { p: [0, 0, 0], s: [fat, 1, 0.7 * fat] }),
+    cg(cyl(0.175, 0.155, 0.56), o.top, { p: [0, 0.35, 0], s: [fat * (o.coat ? 1.08 : 1), 1, 0.68 * fat * (o.coat ? 1.08 : 1)] }),
+    cg(cyl(0.046, 0.052, 0.1), o.suit ? o.top : skin, { p: [0, 0.68, 0] }),
+  ];
+  if (o.coat) body.push(cg(cyl(0.19, 0.26, 0.66, 12), 0xf2f4f5, { p: [0, -0.22, 0], s: [1, 1, 0.72] }),
+    cg(box(0.1, 0.03, 0.04), o.accent, { p: [0, 0.64, 0.1] }));
+  if (role === 'receptionist') body.push(cg(box(0.1, 0.2, 0.01), 0xf1f1f1, { p: [0, 0.5, 0.125] }));
+  if (o.belt) body.push(cg(cyl(0.171, 0.171, 0.05), 0x0a0a0a, { p: [0, 0.1, 0], s: [1, 1, 0.7] }),
+    cg(box(0.05, 0.1, 0.04), 0x0a0a0a, { p: [0.2, 0.52, 0.04] }), cg(box(0.06, 0.04, 0.012), 0xd4af37, { p: [-0.07, 0.46, 0.121] }));
+  if (o.suit) body.push(cg(box(0.3, 0.42, 0.15), 0x6b7075, { p: [0, 0.36, -0.19] }), cg(cyl(0.045, 0.045, 0.3), 0x9aa0a5, { p: [0.09, 0.38, -0.29] }),
+    cg(box(0.3, 0.025, 0.002), 0xd9dde0, { p: [0, 0.3, 0.125] }), cg(box(0.3, 0.025, 0.002), 0xd9dde0, { p: [0, 0.2, 0.12] }));
+  if (!o.belt) body.push(cg(box(0.06, 0.085, 0.01), 0xffffff, { p: [0.075, 0.42, 0.122 * fat] }), cg(box(0.06, 0.02, 0.011), 0x2f6fb0, { p: [0.075, 0.468, 0.122 * fat] }));
+  const bodyGeo = merge(body);
+
+  // --- head ---
+  const head = [];
+  if (o.suit) {
+    head.push(cg(sph(0.128), 0xe8b800, { s: [1, 1.1, 1.05] }), cg(box(0.16, 0.07, 0.03), 0x1b2630, { p: [0, 0.01, 0.125] }));
+    for (const s of [-1, 1]) head.push(cg(cyl(0.032, 0.032, 0.06), 0x8a9096, { p: [s * 0.09, -0.045, 0.105], r: [Math.PI / 2, 0, 0] }));
+  } else {
+    head.push(cg(sph(0.105), skin, { s: [1, 1.13, 1.02] }));
+    for (const s of [-1, 1]) head.push(cg(sph(0.013, 6, 5), 0x14110f, { p: [s * 0.04, 0.012, 0.098] }));
+    head.push(cg(sph(0.02, 6, 5), skin, { p: [0, -0.02, 0.105] }));
+    if (o.cap) head.push(cg(new THREE.SphereGeometry(0.118, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), o.cap, { p: [0, 0.03, 0] }),
+      cg(box(0.2, 0.012, 0.09), o.cap, { p: [0, 0.035, 0.11] }));
+    else {
+      const bald = R() < 0.1, long = R() < 0.35 && role !== 'security';
+      if (!bald) head.push(cg(new THREE.SphereGeometry(0.112, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), hair, { p: [0, 0.014, -0.01], s: [1, 1.05, 1.05] }));
+      if (long && !bald) head.push(cg(box(0.2, 0.16, 0.06), hair, { p: [0, -0.04, -0.075] }));
+    }
+    if (R() < 0.3) head.push(cg(box(0.15, 0.026, 0.01), 0x1a1a1a, { p: [0, 0.018, 0.106] }));
+  }
+  const headGeo = merge(head);
+
+  // --- limbs (shared by left & right) ---
+  const upper = merge([cg(cyl(0.052 * fat, 0.044 * fat, 0.29), o.sleeve, { p: [0, -0.145, 0] })]);
+  const fore = merge([cg(cyl(0.044 * fat, 0.037 * fat, 0.27), o.sleeve, { p: [0, -0.135, 0] }), cg(sph(0.043), hand, { p: [0, -0.3, 0.01] })]);
+  const thigh = merge([cg(cyl(0.079 * fat, 0.062 * fat, 0.45), o.pants, { p: [0, -0.225, 0] })]);
+  const shin = merge([cg(cyl(0.058 * fat, 0.045 * fat, 0.44), o.pants, { p: [0, -0.22, 0] }), cg(box(0.095, 0.075, 0.21), o.shoe, { p: [0, -0.43, 0.05] })]);
+  return { bodyGeo, headGeo, upper, fore, thigh, shin };
+}
+
+let nextName = 0;
+
+class NPC {
+  constructor(pop, spec) {
+    const R = rng(spec.seed ?? 1000 + pop.list.length * 17);
+    Object.assign(this, { role: 'employee', pose: 'stand', speed: 1.15, rest: false, room: null, ...spec });
+    this.name = spec.name || NAMES[(nextName++ * 5 + 3) % NAMES.length];
+    this.lines = spec.lines || CHATTER[this.role] || CHATTER.employee;
+    this.lineIdx = Math.floor(R() * this.lines.length);
+    this.seed = R() * 100; this.pop = pop;
+    this.x = spec.x; this.z = spec.z; this.yaw = spec.ry ?? 0;
+    this.phase = 0; this.walkAmt = 0; this.wi = 0; this.wdir = 1; this.wait = R() * 2; this.faceT = 0;
+
+    const g = buildGeometries(this.role, R), mat = pop.W.m.vcolor;
+    this.root = new THREE.Group(); this.root.position.set(this.x, 0, this.z); this.root.rotation.y = this.yaw;
+    const s = 0.94 + R() * 0.12; this.root.scale.setScalar(s);
+    const hips = (this.hips = new THREE.Group()); hips.position.y = 0.93; this.root.add(hips);
+    hips.add(new THREE.Mesh(g.bodyGeo, mat));
+    this.neck = new THREE.Group(); this.neck.position.y = 0.72; hips.add(this.neck);
+    const head = new THREE.Mesh(g.headGeo, mat); head.position.y = 0.08; this.neck.add(head);
+
+    this.arms = [-1, 1].map((sd) => {
+      const sh = new THREE.Group(); sh.position.set(sd * 0.215, 0.56, 0);
+      const el = new THREE.Group(); el.position.y = -0.29;
+      el.add(new THREE.Mesh(g.fore, mat)); sh.add(new THREE.Mesh(g.upper, mat), el); hips.add(sh);
+      return { sh, el };
+    });
+    this.legs = [-1, 1].map((sd) => {
+      const hp = new THREE.Group(); hp.position.set(sd * 0.085, -0.02, 0);
+      const kn = new THREE.Group(); kn.position.y = -0.45;
+      kn.add(new THREE.Mesh(g.shin, mat)); hp.add(new THREE.Mesh(g.thigh, mat), kn); hips.add(hp);
+      return { hp, kn };
+    });
+
+    // invisible capsule-ish hit target for "Talk" (raycast ignores `visible`)
+    this.hit = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.9, 8), new THREE.MeshBasicMaterial());
+    this.hit.position.y = 0.95; this.hit.visible = false; this.root.add(this.hit);
+  }
+
+  get enabled() { return this.root.visible; }
+  label() { return `Talk to ${this.name}`; }
+  interact({ hud, player }) {
+    hud.showNote(`${this.name}  ·  ${ROLE_LABEL[this.role] || 'Staff'}`, this.lines[this.lineIdx++ % this.lines.length]);
+    this.faceT = 3.5;
+  }
+
+  update(dt, t, head) {
+    const dx = head.x - this.x, dz = head.z - this.z, dist = Math.hypot(dx, dz);
+    let moving = false;
+
+    if (this.pose === 'walk' && this.path) moving = this._walk(dt, dist);
+    else if (this.faceT > 0 && this.pose !== 'sit') {
+      this.faceT -= dt;
+      this.yaw += clamp(angleDiff(this.yaw, Math.atan2(dx, dz)), -dt * 2.5, dt * 2.5);
+    }
+    this.root.rotation.y = this.yaw;
+    this.root.position.set(this.x, 0, this.z);
+    if (this.circle) { this.circle.x = this.x; this.circle.z = this.z; }
+
+    // glance at the player when close
+    let look = Math.sin(t * 0.4 + this.seed) * 0.2;
+    if (dist < 4.5) { const rel = angleDiff(this.yaw, Math.atan2(dx, dz)); if (Math.abs(rel) < 1.9) look = clamp(rel, -0.9, 0.9); }
+    this.neck.rotation.y += (look - this.neck.rotation.y) * Math.min(1, dt * 4);
+
+    this._pose(dt, t, moving);
+  }
+
+  _walk(dt, dist) {
+    if (this.wait > 0) { this.wait -= dt; this.walkAmt += (0 - this.walkAmt) * Math.min(1, dt * 6); return false; }
+    const wp = this.path[this.wi], dx = wp[0] - this.x, dz = wp[1] - this.z, d = Math.hypot(dx, dz);
+    if (d < 0.18) {
+      this.wi += this.wdir;
+      if (this.wi >= this.path.length || this.wi < 0) { this.wdir *= -1; this.wi += this.wdir * 2; }
+      this.wait = 1.5 + Math.random() * 3.5;
+      return false;
+    }
+    const want = Math.atan2(dx, dz), diff = angleDiff(this.yaw, want);
+    this.yaw += clamp(diff, -dt * 3, dt * 3);
+    const blocked = dist < 0.9 || Math.abs(diff) > 0.8;
+    this.walkAmt += ((blocked ? 0 : 1) - this.walkAmt) * Math.min(1, dt * 6);
+    if (!blocked) { this.x += Math.sin(this.yaw) * this.speed * dt; this.z += Math.cos(this.yaw) * this.speed * dt; }
+    return !blocked;
+  }
+
+  _pose(dt, t, moving) {
+    const s = this.seed, [L, Rr] = this.arms, [lL, lR] = this.legs, hips = this.hips;
+    const amt = this.walkAmt;
+    if (this.pose === 'sit') {
+      hips.position.y = 0.5;
+      for (const l of this.legs) { l.hp.rotation.x = -1.5; l.kn.rotation.x = 1.5; }
+      for (const a of this.arms) { a.sh.rotation.x = this.rest ? -0.3 : -0.6; a.el.rotation.x = this.rest ? -0.9 : -0.95; }
+      if (!this.rest) { L.sh.rotation.x += Math.sin(t * 9 + s) * 0.03; Rr.sh.rotation.x += Math.sin(t * 11 + s * 2) * 0.03; }
+      return;
+    }
+    if (this.pose === 'walk') {
+      this.phase += dt * this.speed * 3.6 * amt;
+      const sw = Math.sin(this.phase);
+      lL.hp.rotation.x = sw * 0.55 * amt; lR.hp.rotation.x = -sw * 0.55 * amt;
+      lL.kn.rotation.x = Math.max(0, -Math.sin(this.phase + 0.8)) * 0.8 * amt; lR.kn.rotation.x = Math.max(0, Math.sin(this.phase + 0.8)) * 0.8 * amt;
+      L.sh.rotation.x = -sw * 0.45 * amt; Rr.sh.rotation.x = sw * 0.45 * amt;
+      L.el.rotation.x = Rr.el.rotation.x = -0.2 - 0.2 * amt;
+      if (this.clip) { Rr.sh.rotation.x = -0.9; Rr.el.rotation.x = -1.2; }
+      hips.position.y = 0.93 + Math.abs(sw) * 0.02 * amt;
+      return;
+    }
+    // stand / talk
+    hips.position.y = 0.93 + Math.sin(t * 1.3 + s) * 0.004;
+    for (const l of this.legs) { l.hp.rotation.x = 0; l.kn.rotation.x = 0; }
+    L.sh.rotation.x = Math.sin(t * 1.1 + s) * 0.04; L.el.rotation.x = -0.12;
+    Rr.sh.rotation.x = Math.sin(t * 1.0 + s * 2) * 0.04; Rr.el.rotation.x = -0.12;
+    if (this.pose === 'talk') {
+      Rr.sh.rotation.x = -0.6 + Math.sin(t * 2.3 + s) * 0.3; Rr.el.rotation.x = -1.0 + Math.sin(t * 3.1 + s) * 0.35;
+      hips.rotation.y = Math.sin(t * 0.7 + s) * 0.06;
+    }
+  }
+}
+
+class Population {
+  constructor(W) { this.W = W; this.list = []; this.blobs = null; }
+
+  add(spec) {
+    const n = new NPC(this, spec);
+    this.list.push(n);
+    this.W.npcNode.add(n.root);
+    this.W.interaction.register(n.hit, n);
+    if (n.pose !== 'sit') n.circle = this.W.collision.addCircle(n.x, n.z, 0.3, n);
+    return n;
+  }
+
+  build() {
+    const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2);
+    this.blobs = new THREE.InstancedMesh(g, this.W.m.blob, Math.max(1, this.list.length));
+    this.blobs.frustumCulled = false;
+    this.W.npcNode.add(this.blobs);
+    this._blobs();
+  }
+
+  _blobs() {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    this.list.forEach((n, i) => {
+      const k = n.pose === 'sit' || !n.root.visible ? 0.0001 : 0.85;
+      m.compose(p.set(n.x, 0.012, n.z), q, sc.set(k, 1, k)); this.blobs.setMatrixAt(i, m);
+    });
+    this.blobs.instanceMatrix.needsUpdate = true;
+  }
+
+  update(dt, t, head) {
+    for (const n of this.list) {
+      const dx = n.x - head.x, dz = n.z - head.z;
+      const vis = dx * dx + dz * dz < 32 * 32 && (!n.room || n.room.active);
+      n.root.visible = vis;
+      if (vis) n.update(dt, t, head);
+    }
+    this._blobs();
+  }
+}
+
+return { NPC, Population };
+})();
+
+const __m_world_Exterior = (() => {
+
+const { rng } = __m_core_utils;
+/** Night sky, plaza, parking lot, street lamps and a distant skyline: just enough to sell the glass wall view. */
+function buildExterior(W) {
+  const { b, m, T, root } = W, R = rng(77);
+
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 24, 16),
+    new THREE.MeshBasicMaterial({ map: T.sky, side: THREE.BackSide, fog: false, depthWrite: false }));
+  sky.renderOrder = -10; root.add(sky);
+
+  b.floor(-160, -160, 160, 160, -0.03, m.asphalt);
+  b.floor(-16, 6, 16, 16, 0, m.concrete);
+  b.floor(-16, 16, 16, 60, -0.02, m.asphalt);
+
+  for (let x = -13; x <= 13.1; x += 2.6) b.cyl({ x, z: 13.8, r: 0.12, h: 0.9, mat: m.metal, seg: 8 });
+  for (const x of [-22, -8, 8, 22]) {
+    b.cyl({ x, z: 20, r: 0.08, h: 7, mat: m.darkMetal, seg: 8 });
+    b.box({ x, y: 6.95, z: 19.4, w: 0.3, h: 0.1, d: 1.4, mat: m.darkMetal, collide: false });
+    b.box({ x, y: 6.88, z: 18.8, w: 0.45, h: 0.08, d: 0.3, mat: m.lampWarm, collide: false });
+  }
+  const carMats = [m.fabricRed, m.fabricBlue, m.fabricGray, m.red];
+  [-18, -9, 4, 15].forEach((x, i) => {
+    b.box({ x, z: 30, w: 1.9, d: 4.4, y: 0.25, h: 0.7, mat: carMats[i % 4], collide: false });
+    b.box({ x, z: 30.2, w: 1.7, d: 2.3, y: 0.95, h: 0.55, mat: m.darkMetal, collide: false });
+  });
+  for (let x = -24; x <= 24; x += 3) b.floor(x - 0.05, 26, x + 0.05, 34, 0.0, m.paperWhite);
+
+  for (let i = 0; i < 14; i++) {
+    const x = -90 + i * 13 + R() * 6, w = 7 + R() * 7, h = 12 + R() * 28;
+    b.box({ x, z: 88 + R() * 10, w, d: 8, y: 0, h, mat: m.black, collide: false });
+    for (let k = 0; k < 6; k++) b.plane({ x: x - w / 2 + R() * w, y: 2 + R() * (h - 4), z: 83.9, w: 0.8, h: 1.1, ry: Math.PI, mat: m.lampWarm });
+  }
+  for (const [x, z] of [[-34, 44], [-27, 52], [30, 48], [38, 40]]) {
+    b.cyl({ x, z, r: 0.25, h: 2.6, mat: m.darkWood, seg: 6 });
+    b.sphere({ x, y: 4.2, z, r: 1.9, mat: m.foliage, sy: 1.3 });
+  }
+}
+
+return { buildExterior };
+})();
+
+const __m_world_Door = (() => {
+
+
+const { cg } = __m_world_geo;
+const { smooth } = __m_core_utils;
+/**
+ * Functional doors. Both kinds are "interaction handlers" and are driven by update(dt).
+ *  - Door:        hinged, you open/close it by pointing and pressing the button. Can require badge clearance.
+ *  - SlidingDoor: automatic glass doors; they open when you approach if your badge level is high enough.
+ * `axis` = direction the WALL runs ('x' or 'z'); `at` = wall position on the other axis; `c` = door centre along the wall.
+ * `hinge` = -1/+1: which end of the opening (lower/higher coordinate) the hinge is on.
+ * `side`  = -1/+1: swings toward lower/higher coordinate on the wall's normal axis.
+ */
+function place(root, axis, at, c) {
+  if (axis === 'x') { root.position.set(c, 0, at); root.rotation.y = 0; } else { root.position.set(at, 0, c); root.rotation.y = -Math.PI / 2; }
+}
+
+class Door {
+  constructor(W, o) {
+    const { axis, at, c, w = 1.0, h = 2.1, hinge = -1, side = 1, requires = 0, name = 'Door', style = 'office' } = o;
+    Object.assign(this, { W, axis, at, c, w, requires, name });
+    this.progress = 0; this.target = 0;
+    const localSide = axis === 'x' ? side : -side;
+    this.swing = localSide * hinge * (style === 'blast' ? Math.PI * 0.5 : Math.PI * 0.53);
+    this.pos = new THREE.Vector3(axis === 'x' ? c : at, 1.2, axis === 'x' ? at : c);
+
+    // Leaf = one merged, vertex-coloured mesh (slab + handles) => 1 draw call per door
+    const t = style === 'blast' ? 0.14 : 0.05, ox = -hinge * w / 2, parts = [];
+    if (style === 'blast') {
+      parts.push(cg(new THREE.BoxGeometry(w - 0.02, h, t), 0x3b4249, { p: [ox, h / 2, 0] }));
+      for (const y of [0.45, h - 0.45]) parts.push(cg(new THREE.BoxGeometry(w - 0.02, 0.22, t + 0.01), 0xe0b400, { p: [ox, y, 0] }));
+      parts.push(cg(new THREE.CylinderGeometry(0.17, 0.17, 0.08, 14), 0xb4babf, { p: [ox, h / 2, t / 2 + 0.04], r: [Math.PI / 2, 0, 0] }));
+    } else {
+      parts.push(cg(new THREE.BoxGeometry(w - 0.02, h, t), style === 'glass' ? 0x6d8ea2 : 0x8f8272, { p: [ox, h / 2, 0] }));
+      for (const z of [t / 2 + 0.03, -t / 2 - 0.03])
+        parts.push(cg(new THREE.BoxGeometry(0.12, 0.03, 0.05), 0xc2c6ca, { p: [ox - hinge * (w / 2 - 0.12) * -1 * -1, 1.0, z] }));
+    }
+    this.leaf = new THREE.Mesh(mergeGeometries(parts, false), W.m.vcolor);
+    for (const p of parts) p.dispose();
+
+    this.root = new THREE.Group(); place(this.root, axis, at, c);
+    this.pivot = new THREE.Group(); this.pivot.position.x = hinge * w / 2;
+    this.pivot.add(this.leaf); this.root.add(this.pivot);
+    W.doorsNode.add(this.root);
+
+    const hw = w / 2, ht = 0.07;
+    this.box = axis === 'x' ? W.collision.addAABB(c - hw, at - ht, c + hw, at + ht, this) : W.collision.addAABB(at - ht, c - hw, at + ht, c + hw, this);
+    W.interaction.register(this.leaf, this);
+    W.updatables.push(this);
+  }
+
+  get openish() { return this.target === 1 || this.progress > 0.01; }
+  get locked() { return this.W.player.clearance < this.requires; }
+  label() { return this.locked ? `${this.name}: LV${this.requires} clearance only` : `${this.target ? 'Close' : 'Open'} ${this.name}`; }
+
+  interact({ player, hud, audio }) {
+    if (this.locked) { audio.playAt('beep_no', this.pos, 0.9); hud.toast(`ACCESS DENIED: clearance LV${this.requires} required`); return; }
+    if (this.target === 1) {
+      const h = player.head, dx = h.x - this.pos.x, dz = h.z - this.pos.z;
+      if (dx * dx + dz * dz < 0.7 * 0.7) { hud.toast('Something is in the way.'); return; }
+    }
+    this.target = this.target ? 0 : 1;
+    audio.playAt(this.target ? 'door_open' : 'door_close', this.pos, 0.9, 0.95 + Math.random() * 0.1);
+  }
+
+  update(dt) {
+    if (this.progress === this.target) return;
+    this.progress = Math.min(1, Math.max(0, this.progress + Math.sign(this.target - this.progress) * dt / 0.7));
+    this.pivot.rotation.y = this.swing * smooth(this.progress);
+    this.box.active = this.progress < 0.02;
+  }
+}
+
+class SlidingDoor {
+  constructor(W, o) {
+    const { axis, at, c, w = 3, h = 2.6, requires = 0, name = 'Doors', solid = false, zones = null, hint = null, openMsg = null } = o;
+    Object.assign(this, { W, axis, at, c, w, requires, name, zones, hint, openMsg });
+    this.progress = 0; this.target = 0;
+    this.pos = new THREE.Vector3(axis === 'x' ? c : at, 1.2, axis === 'x' ? at : c);
+    this.root = new THREE.Group(); place(this.root, axis, at, c); W.doorsNode.add(this.root);
+
+    const lw = w / 2 - 0.02;
+    const frameGeo = mergeGeometries([
+      new THREE.BoxGeometry(0.06, h, 0.06).translate(-lw / 2 + 0.03, h / 2, 0), new THREE.BoxGeometry(0.06, h, 0.06).translate(lw / 2 - 0.03, h / 2, 0),
+      new THREE.BoxGeometry(lw, 0.08, 0.06).translate(0, h - 0.04, 0), new THREE.BoxGeometry(lw, 0.12, 0.06).translate(0, 0.06, 0),
+    ], false);
+    const glassGeo = solid ? new THREE.BoxGeometry(lw - 0.06, h - 0.1, 0.12).translate(0, h / 2, 0) : new THREE.BoxGeometry(lw - 0.1, h - 0.2, 0.025).translate(0, h / 2, 0);
+    const stripeGeo = new THREE.BoxGeometry(lw - 0.04, 0.2, 0.13);
+    this.leaves = [-1, 1].map((s) => {
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(frameGeo, W.m.darkMetal), new THREE.Mesh(glassGeo, solid ? W.m.darkMetal : W.m.glass));
+      if (solid) for (const y of [0.5, h - 0.5]) { const st = new THREE.Mesh(stripeGeo, W.m.yellow); st.position.y = y; g.add(st); }
+      g.userData.closedX = s * (lw / 2 + 0.01);
+      g.position.x = g.userData.closedX;
+      g.userData.dir = s;
+      this.root.add(g);
+      return g;
+    });
+    this.travel = lw - 0.08;
+    const hw = w / 2, ht = 0.1;
+    this.box = axis === 'x' ? W.collision.addAABB(c - hw, at - ht, c + hw, at + ht, this) : W.collision.addAABB(at - ht, c - hw, at + ht, c + hw, this);
+    // pointing at the glass tells you what it is (useful in VR)
+    this.leaves.forEach((l) => W.interaction.register(l.children[1], this));
+    W.updatables.push(this);
+  }
+
+  get locked() { return this.W.player.clearance < this.requires; }
+  label() { return this.locked ? `${this.name}: LV${this.requires} clearance only` : `${this.name} (automatic)`; }
+  interact({ audio, hud }) {
+    if (this.locked) { audio.playAt('beep_no', this.pos, 0.9); hud.toast(`ACCESS DENIED: clearance LV${this.requires} required`); }
+    else hud.toast(this.hint || 'Badge accepted. Just walk up to the doors.');
+  }
+
+  update(dt) {
+    const h = this.W.player.head, dx = h.x - this.pos.x, dz = h.z - this.pos.z;
+    const along = this.axis === 'x' ? dx : dz, normal = this.axis === 'x' ? dz : dx;
+    let near = Math.abs(along) < this.w / 2 + 0.6 && Math.abs(normal) < 2.2;
+    let far = Math.abs(along) > this.w / 2 + 1.3 || Math.abs(normal) > 3.2;
+    if (this.zones) {   // custom trigger areas (e.g. the yellow-taped zone in front of the Expedition Gate)
+      const inside = (g) => this.zones.some((z) => h.x > z.x0 - g && h.x < z.x1 + g && h.z > z.z0 - g && h.z < z.z1 + g);
+      near = inside(0); far = !inside(0.8);
+    }
+    const audio = this.W.audio;
+    if (!this.target && near && !this.locked) { this.target = 1; audio.playAt('slide', this.pos, 0.7); audio.playAt('beep_ok', this.pos, 0.5); if (this.openMsg) this.W.hud.toast(this.openMsg); }
+    else if (this.target && far) { this.target = 0; audio.playAt('slide', this.pos, 0.5); }
+    if (this.progress === this.target) return;
+    this.progress = Math.min(1, Math.max(0, this.progress + Math.sign(this.target - this.progress) * dt / 0.9));
+    const p = smooth(this.progress);
+    for (const l of this.leaves) l.position.x = l.userData.closedX + l.userData.dir * this.travel * p;
+    this.box.active = this.progress < 0.15;
+  }
+}
+
+return { Door, SlidingDoor };
+})();
+
+const __m_world_Props = (() => {
+
+const { makePaper } = __m_world_Textures;
+const { NOTES } = __m_data_story;
+/**
+ * Furniture and set-dressing. Every prop is described in its own local frame:
+ * (x, z) = position, ry = rotation, local +Z = the prop's "front". Everything is merged by the Builder.
+ */
+function desk(b, m, x, z, ry, w = 1.6, d = 0.8) {
+  const L = b.local(x, z, ry);
+  L.box(0, 0.72, 0, w, 0.04, d, m.wood, { collide: true });
+  L.box(-(w / 2 - 0.03), 0, 0, 0.04, 0.72, d - 0.06, m.darkMetal);
+  L.box(w / 2 - 0.03, 0, 0, 0.04, 0.72, d - 0.06, m.darkMetal);
+  L.box(0, 0.3, -(d / 2 - 0.03), w - 0.1, 0.42, 0.02, m.darkMetal);
+}
+
+function monitor(b, m, x, z, ry, y = 0.76, keyboard = true) {
+  const L = b.local(x, z, ry);
+  L.cyl(0, y, 0, 0.11, 0.015, m.black).box(0, y, 0, 0.04, 0.2, 0.03, m.black).box(0, y + 0.2, 0, 0.52, 0.31, 0.025, m.black)
+    .plane(0, y + 0.355, 0.0135, 0.48, 0.27, m.screen);
+  if (keyboard) L.box(0, y, 0.28, 0.4, 0.015, 0.13, m.darkMetal);
+}
+
+function chair(b, m, x, z, ry, mat) {
+  const L = b.local(x, z, ry), c = mat || m.fabricGray;
+  L.box(0, 0.44, 0, 0.46, 0.06, 0.46, c).box(0, 0.5, -0.22, 0.44, 0.5, 0.05, c).cyl(0, 0.05, 0, 0.03, 0.4, m.darkMetal).cyl(0, 0, 0, 0.27, 0.05, m.darkMetal);
+}
+
+function table(b, m, x, z, ry, w = 1.6, d = 0.8, h = 0.75, mat) {
+  const L = b.local(x, z, ry);
+  L.box(0, h - 0.04, 0, w, 0.04, d, mat || m.wood, { collide: true });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) L.box(sx * (w / 2 - 0.05), 0, sz * (d / 2 - 0.05), 0.05, h - 0.04, 0.05, m.darkMetal);
+}
+
+function shelf(b, m, x, z, ry, rnd, w = 1.0, h = 2.0, d = 0.35) {
+  const L = b.local(x, z, ry);
+  L.box(0, 0, 0, w, 0.06, d, m.wood, { collide: true });
+  L.box(-(w / 2 - 0.02), 0, 0, 0.04, h, d, m.wood).box(w / 2 - 0.02, 0, 0, 0.04, h, d, m.wood).box(0, 0, -(d / 2 - 0.01), w, h, 0.02, m.wood);
+  for (let i = 0; i < 5; i++) {
+    const y = 0.05 + i * (h - 0.1) / 4;
+    L.box(0, y, 0, w - 0.04, 0.03, d - 0.02, m.wood);
+    if (i < 4) for (let k = 0; k < 5; k++) L.box(-w / 2 + 0.15 + k * (w - 0.3) / 4, y + 0.03, 0, 0.1, 0.26 + rnd() * 0.06, d - 0.1, m.binders[Math.floor(rnd() * 5)]);
+  }
+}
+
+function cabinet(b, m, x, z, ry) {
+  const L = b.local(x, z, ry);
+  L.box(0, 0, 0, 0.5, 1.3, 0.6, m.metal, { collide: true });
+  for (const y of [0.25, 0.65, 1.05]) L.box(0, y, 0.302, 0.44, 0.02, 0.005, m.darkMetal).box(0, y + 0.12, 0.305, 0.12, 0.025, 0.012, m.darkMetal);
+}
+
+function couch(b, m, x, z, ry, w = 2.0, mat) {
+  const L = b.local(x, z, ry), c = mat || m.fabricBlue;
+  L.box(0, 0, 0, w, 0.42, 0.85, c, { collide: true }).box(0, 0.42, -0.34, w, 0.45, 0.18, c)
+    .box(-(w / 2 - 0.09), 0.42, 0.02, 0.18, 0.25, 0.8, c).box(w / 2 - 0.09, 0.42, 0.02, 0.18, 0.25, 0.8, c);
+}
+
+function plant(b, m, x, z) {
+  const L = b.local(x, z, 0);
+  L.cyl(0, 0, 0, 0.22, 0.42, m.planter, { collide: true }).sphere(0, 0.85, 0, 0.32, m.foliage, { sy: 1.2 })
+    .sphere(0.14, 1.15, 0.05, 0.22, m.foliage).sphere(-0.12, 1.0, -0.12, 0.2, m.foliage);
+}
+
+function whiteboard(b, m, x, y, z, ry, w = 1.6, h = 1.0) {
+  const L = b.local(x, z, ry);
+  L.box(0, y, 0, w + 0.06, h + 0.06, 0.03, m.darkMetal).plane(0, y + h / 2 + 0.03, 0.017, w, h, m.whiteboard);
+}
+
+function vending(b, m, x, z, ry) {
+  const L = b.local(x, z, ry);
+  L.box(0, 0, 0, 0.9, 1.85, 0.8, m.darkMetal, { collide: true }).plane(-0.1, 1.05, 0.402, 0.62, 1.1, m.screenWarm).box(0.32, 0.9, 0.402, 0.16, 0.5, 0.01, m.red);
+}
+
+function fridge(b, m, x, z, ry) {
+  const L = b.local(x, z, ry);
+  L.box(0, 0, 0, 0.7, 1.8, 0.7, m.counter, { collide: true }).box(0.28, 0.9, 0.36, 0.03, 0.5, 0.03, m.metal);
+}
+
+function waterCooler(b, m, x, z, ry) {
+  const L = b.local(x, z, ry);
+  L.box(0, 0, 0, 0.32, 1.0, 0.32, m.counter, { collide: true }).cyl(0, 1.0, 0, 0.14, 0.42, m.liquid, { seg: 12 });
+}
+
+function labBench(b, m, x, z, ry, len = 2.4) {
+  const L = b.local(x, z, ry);
+  L.box(0, 0, 0, len - 0.1, 0.88, 0.7, m.fabricGray, { collide: true }).box(0, 0.88, 0, len, 0.05, 0.8, m.plastic)
+    .cyl(len / 2 - 0.35, 0.93, -0.2, 0.025, 0.35, m.metal, { seg: 6 });
+  for (let i = 0; i < 4; i++) L.cyl(-len / 2 + 0.35 + i * 0.3, 0.93, 0.1, 0.045, 0.13 + (i % 2) * 0.05, m.liquid, { seg: 8 });
+  L.box(0.3, 0.93, 0.05, 0.14, 0.04, 0.16, m.darkMetal).box(0.3, 0.97, 0.0, 0.05, 0.3, 0.05, m.darkMetal).box(0.3, 1.2, 0.05, 0.05, 0.05, 0.12, m.darkMetal);
+}
+
+function serverRack(b, m, x, z, ry, rnd) {
+  const L = b.local(x, z, ry);
+  L.box(0, 0, 0, 0.6, 2.0, 0.9, m.black, { collide: true });
+  for (let i = 0; i < 9; i++) for (const lx of [-0.18, 0, 0.18])
+    if (rnd() > 0.3) L.plane(lx, 0.25 + i * 0.19, 0.451, 0.05, 0.016, rnd() > 0.85 ? m.ledRed : m.ledGreen);
+}
+
+function lockers(b, m, x, z, ry, n = 6) {
+  const L = b.local(x, z, ry);
+  for (let i = 0; i < n; i++) {
+    const lx = (i - (n - 1) / 2) * 0.46;
+    L.box(lx, 0, 0, 0.44, 1.9, 0.5, i % 2 ? m.metal : m.fabricBlue, { collide: true }).box(lx + 0.14, 1.1, 0.26, 0.04, 0.12, 0.02, m.black);
+  }
+}
+
+function extinguisher(b, m, x, z, ry, y = 0.5) {
+  const L = b.local(x, z, ry);
+  L.cyl(0, y, 0.06, 0.07, 0.36, m.red, { seg: 8 }).box(0, y + 0.36, 0.06, 0.05, 0.05, 0.1, m.black);
+}
+
+function ceilingTilesNone() {}
+
+// ---------------- interactive / unmerged decor ----------------
+const _paper = new Map();
+function paperMat(key, title, text, opts) {
+  if (!_paper.has(key)) _paper.set(key, new THREE.MeshStandardMaterial({ map: makePaper(title, text, opts), roughness: 0.85 }));
+  return _paper.get(key);
+}
+
+/** Make any mesh readable: pointing at it shows a prompt, pressing interact shows the note text. */
+function readable(W, mesh, noteKey, verb = 'Read') {
+  const n = NOTES[noteKey];
+  W.interaction.register(mesh, { label: () => `${verb}: ${n.title}`, interact: ({ hud }) => hud.showNote(n.title, n.text) });
+  return mesh;
+}
+
+/** A paper/poster plane on a wall (unmerged so it can be read). noteKey optional. */
+function paperPlane(W, x, y, z, ry, w, h, noteKey, opts = {}) {
+  const n = NOTES[noteKey];
+  const mat = paperMat(noteKey, n.title, n.text, opts);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  mesh.position.set(x, y, z); mesh.rotation.y = ry;
+  W.root.add(mesh);
+  W.currentRoom?.extra.push(mesh);
+  return readable(W, mesh, noteKey);
+}
+
+/** Sticky note lying on a surface or monitor. */
+function stickyNote(W, x, y, z, ry, noteKey, flat = false) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.16), W.m.sticky);
+  mesh.position.set(x, y, z); mesh.rotation.set(flat ? -Math.PI / 2 : 0, ry, 0, 'YXZ');
+  W.root.add(mesh);
+  W.currentRoom?.extra.push(mesh);
+  return readable(W, mesh, noteKey);
+}
+
+return { desk, monitor, chair, table, shelf, cabinet, couch, plant, whiteboard, vending, fridge, waterCooler, labBench, serverRack, lockers, extinguisher, ceilingTilesNone, paperMat, readable, paperPlane, stickyNote };
+})();
+
+const __m_world_Lobby = (() => {
+
+const { Door, SlidingDoor } = __m_world_Door;
+const P = __m_world_Props;
+const { faceTo, rng } = __m_core_utils;
+/**
+ * THE ARCO LOBBY. Coordinates are metres: +X east, +Z south, +Y up. The player spawns near (0, 2.5) facing north.
+ *   x -14..14, z -12..6, ceiling 5 m.
+ *   South wall  : floor-to-ceiling glass + automatic entrance doors
+ *   North wall  : reception desk + ARCO sign, locked Expedition Gate (right), gear lockers
+ *   West side   : security checkpoint -> Office Wing corridor
+ *   East side   : automatic doors -> Research Wing corridor (needs LV2 badge)
+ */
+function buildLobby(W) {
+  const { b, m, T, lights, pop, audio, screens } = W, H = 5, R = rng(404);
+  const PI = Math.PI;
+
+  // ---------- shell ----------
+  b.floor(-14, -12, 14, 6, 0, m.tile);
+  b.ceiling(-14, -12, 14, 6, H, m.ceiling);
+  b.plane({ x: 0, y: 0.006, z: 0.5, w: 7, h: 7, rx: -PI / 2, mat: m.logoFloor });
+  W.surfaces.push({ x0: -14, z0: -12, x1: 14, z1: 6, type: 'tile' });
+
+  b.wall({ axis: 'x', at: -12, from: -14, to: 14, h: H, t: 0.3, mat: m.wall, openings: [{ a: 9, b: 11.4, top: 3.0 }] });
+  b.wall({ axis: 'z', at: -14, from: -12, to: 6, h: H, t: 0.3, mat: m.wall, openings: [{ a: -6.5, b: -3.5, top: 2.8 }] });
+  b.wall({ axis: 'z', at: 14, from: -12, to: 6, h: H, t: 0.3, mat: m.wall, openings: [{ a: -6.5, b: -3.5, top: 2.8 }] });
+
+  // glass curtain wall (south) with a gap for the automatic doors
+  const glassSeg = (x0, x1) => {
+    const n = Math.max(1, Math.round((x1 - x0) / 3.4)), pw = (x1 - x0) / n;
+    for (let i = 0; i < n; i++) b.box({ x: x0 + pw * (i + 0.5), z: 6, w: pw - 0.12, d: 0.03, y: 0.12, h: 4.63, mat: m.glass, collide: false });
+    for (let i = 0; i <= n; i++) b.box({ x: x0 + pw * i, z: 6, w: 0.12, d: 0.2, y: 0, h: H, mat: m.darkMetal, collide: false });
+    b.box({ x: (x0 + x1) / 2, z: 6, w: x1 - x0, d: 0.24, y: 0, h: 0.12, mat: m.darkMetal, collide: false });
+    b.box({ x: (x0 + x1) / 2, z: 6, w: x1 - x0, d: 0.24, y: 4.75, h: 0.25, mat: m.darkMetal, collide: false });
+    W.collision.addAABB(x0, 5.85, x1, 6.15);
+  };
+  glassSeg(-14, -1.8); glassSeg(1.8, 14);
+  b.box({ x: 0, z: 6, w: 3.48, d: 0.03, y: 2.8, h: 1.95, mat: m.glass, collide: false });
+  b.box({ x: 0, z: 6, w: 3.6, d: 0.24, y: 2.75, h: 0.06, mat: m.darkMetal, collide: false });
+  b.box({ x: 0, z: 6, w: 3.6, d: 0.24, y: 4.75, h: 0.25, mat: m.darkMetal, collide: false });
+  new SlidingDoor(W, { axis: 'x', at: 6, c: 0, w: 3.6, h: 2.75, name: 'Entrance doors' });
+  b.label('ARCO HEADQUARTERS', 0, 3.8, 5.92, PI, 2.4, 0.6, { bg: '#0f2538', fg: '#ffcc00' });
+
+  // porch outside the glass (invisible walls keep the player on it)
+  W.collision.addAABB(-16, 14, 16, 16); W.collision.addAABB(-16, 6, -14.2, 16); W.collision.addAABB(14.2, 6, 16, 16);
+
+  // architecture: columns, ceiling beams
+  for (const x of [-6.5, 6.5]) for (const z of [-1, 3.2]) {
+    b.cyl({ x, z, r: 0.35, h: H, mat: m.counter, seg: 20, collide: true });
+    b.cyl({ x, z, r: 0.42, h: 0.12, mat: m.darkMetal, seg: 20 });
+  }
+  for (const x of [-10.5, -3.5, 3.5, 10.5]) b.box({ x, y: 4.55, z: -3, w: 0.3, h: 0.45, d: 17.8, mat: m.trim, collide: false });
+
+  // pendant fluorescent bars (real light comes from the pooled lights, see Lights.js)
+  for (const z of [-6, -1.5, 3]) for (const x of [-10, -5, 0, 5, 10]) {
+    const fl = (x === 5 && z === -1.5) || (x === -10 && z === 3) || (x === 0 && z === -6);
+    lights.addPanel(x, 4.2, z, 3.0, 0.14, { flicker: fl });
+    b.box({ x, y: 4.24, z, w: 3.1, h: 0.06, d: 0.22, mat: m.trim, collide: false });
+    for (const s of [-1, 1]) b.cyl({ x: x + s * 1.2, y: 4.3, z, r: 0.008, h: 0.7, mat: m.darkMetal, seg: 4 });
+  }
+
+  // ---------- reception ----------
+  b.box({ x: 0, y: 0, z: -11.85 + 0.03, w: 10, h: H, d: 0.06, mat: m.wallAccent, collide: false });
+  b.plane({ x: 0, y: 3.15, z: -11.8, w: 7.2, h: 2.25, mat: m.logoWall });
+  b.box({ x: 0, y: 1.95, z: -11.79, w: 7.2, h: 0.04, d: 0.03, mat: m.stripWarm, collide: false });
+
+  b.box({ x: 0, y: 0, z: -8.4, w: 9, h: 1.05, d: 1.0, mat: m.counter });
+  b.box({ x: 0, y: 1.05, z: -8.25, w: 9.2, h: 0.05, d: 1.3, mat: m.darkWood, collide: false });
+  b.box({ x: 0, y: 0.5, z: -7.89, w: 9, h: 0.2, d: 0.02, mat: m.wallAccent, collide: false });
+  b.plane({ x: 0, y: 0.6, z: -7.875, w: 0.55, h: 0.55, mat: m.logoMark });
+  b.box({ x: 0, y: 0.06, z: -7.89, w: 9, h: 0.04, d: 0.02, mat: m.stripWarm, collide: false });
+  b.box({ x: 0, y: 0, z: -9.75, w: 8.4, h: 0.75, d: 0.9, mat: m.counter });
+  for (const x of [-1.9, 1.9]) {
+    P.monitor(b, m, x, -9.6, PI, 0.76);
+    P.chair(b, m, x, -10.6, 0, m.fabricBlue);
+    pop.add({ role: 'receptionist', x, z: -10.6, ry: 0, pose: 'sit' });
+  }
+  const log = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.22), m.paperWhite);
+  log.rotation.x = -PI / 2; log.position.set(-3, 1.106, -8.05); W.root.add(log);
+  P.readable(W, log, 'visitorLog');
+  P.plant(b, m, -5.4, -11.2); P.plant(b, m, 5.4, -11.2);
+  audio.emitter('typing', 0, 1.0, -9.8, { volume: 0.9, ref: 1.5 });
+
+  // ---------- Expedition Gate + gear ----------
+  new SlidingDoor(W, {
+    axis: 'x', at: -12, c: 10.2, w: 2.4, h: 3.0, solid: true, name: 'Expedition Gate',
+    zones: [{ x0: 8.8, x1: 12.4, z0: -11.8, z1: -8.3 }, { x0: 9.0, x1: 11.4, z0: -19.6, z1: -12.1 }],   // the taped zone + the airlock behind the gate
+    openMsg: 'EXPLORER BADGE SCANNED: gate opening', hint: 'Your arm badge opens it. Just step into the yellow-taped zone.',
+  });
+  b.plane({ x: 10.2, y: 3.15, z: -11.84, w: 2.9, h: 0.3, mat: m.hazard });
+  b.plane({ x: 8.9, y: 1.5, z: -11.84, w: 0.25, h: 3.0, mat: m.hazard });
+  b.plane({ x: 11.5, y: 1.5, z: -11.84, w: 0.25, h: 3.0, mat: m.hazard });
+  b.label('LEVEL 0  EXPEDITION GATE', 10.2, 3.8, -11.83, 0, 2.6, 0.65, { bg: '#7a1616' });
+  b.plane({ x: 11.9, y: 2.4, z: -11.83, w: 0.12, h: 0.12, mat: m.ledGreen });
+  b.floor(8.6, -8.4, 12.6, -8.2, 0.01, m.hazard); b.floor(8.6, -11.85, 8.8, -8.4, 0.01, m.hazard); b.floor(12.4, -11.85, 12.6, -8.4, 0.01, m.hazard);
+  P.lockers(b, m, 6.9, -11.6, 0, 7);
+  P.table(b, m, 12.9, -10.4, PI / 2, 1.9, 0.8, 0.8, m.metal);
+  for (let i = 0; i < 3; i++) b.sphere({ x: 12.9, y: 0.93, z: -11.0 + i * 0.6, r: 0.13, mat: m.yellow });
+
+  const tv = screens.create('expedition', 2.4, 1.35, 512); tv.position.set(6.9, 3.15, -11.8);
+  b.box({ x: 6.9, y: 2.43, z: -11.82, w: 2.5, h: 1.45, d: 0.03, mat: m.darkMetal, collide: false });
+  P.readable(W, tv, 'expedition');
+  const news = screens.create('bulletin', 2.0, 1.125, 512); news.position.set(-7.5, 2.7, -11.8);
+  b.box({ x: -7.5, y: 2.1, z: -11.82, w: 2.1, h: 1.22, d: 0.03, mat: m.darkMetal, collide: false });
+
+  const explorers = [
+    pop.add({ role: 'explorer', x: 8.8, z: -9.3, ry: faceTo(8.8, -9.3, 10.0, -9.0), pose: 'talk' }),
+    pop.add({ role: 'explorer', x: 10.0, z: -9.0, ry: faceTo(10.0, -9.0, 8.8, -9.3), pose: 'stand' }),
+    pop.add({ role: 'explorer', x: 12.1, z: -10.4, ry: faceTo(12.1, -10.4, 12.9, -10.4), pose: 'stand' }),
+  ];
+  audio.emitter('murmur2', 9.5, 1.5, -9.2, { volume: 0.8 });
+
+  // ---------- waiting area (south-east) ----------
+  P.table(b, m, 10.5, 2.5, 0, 1.2, 0.6, 0.42, m.glass);
+  P.couch(b, m, 10.5, 0.9, 0, 2.2); P.couch(b, m, 10.5, 4.1, PI, 2.2, m.fabricGray);
+  P.plant(b, m, 13.1, 0.4); P.plant(b, m, 13.1, 5.2); P.plant(b, m, -13.1, 5.2);
+  pop.add({ role: 'employee', x: 10.0, z: 0.78, ry: 0, pose: 'sit', rest: true });
+  pop.add({ role: 'employee', x: 11.1, z: 0.78, ry: 0, pose: 'sit', rest: true });
+  pop.add({ role: 'scientist', x: 10.4, z: 4.22, ry: PI, pose: 'sit', rest: true });
+  audio.emitter('murmur1', 10.5, 1.3, 2.4, { volume: 0.6 });
+
+  // ---------- display case + directory ----------
+  b.box({ x: -5, y: 0, z: 2, w: 0.8, h: 0.95, d: 0.8, mat: m.counter });
+  b.label('ARTIFACT #012', -5, 0.55, 2.405, 0, 0.5, 0.125);
+  b.plane({ x: -5, y: 1.0, z: 2, w: 0.3, h: 0.22, rx: -PI / 2 + 0.2, mat: m.wallpaper });
+  const caseMesh = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.62, 0.7), m.glass);
+  caseMesh.position.set(-5, 1.26, 2); W.root.add(caseMesh);
+  P.readable(W, caseMesh, 'artifact', 'Examine');
+
+  b.box({ x: 4.5, y: 0, z: 3.2, w: 1.0, h: 2.0, d: 0.12, mat: m.darkMetal });
+  P.paperPlane(W, 4.5, 1.3, 3.27, 0, 0.9, 1.1, 'directory');
+  b.plane({ x: 4.5, y: 1.3, z: 3.13, w: 0.9, h: 1.1, ry: PI, mat: m.wallAccent });
+
+  P.paperPlane(W, 13.83, 1.6, -9, -PI / 2, 0.6, 0.76, 'memoHumidity');
+
+  // ---------- security checkpoint (west) ----------
+  for (const z of [-9, -1]) {
+    b.box({ x: -11, z, w: 6, d: 0.06, y: 0, h: 4.9, mat: m.glass });
+    for (const x of [-14, -11, -8]) b.box({ x, z, w: 0.1, d: 0.12, y: 0, h: 4.9, mat: m.darkMetal, collide: false });
+    b.box({ x: -11, z, w: 6, d: 0.12, y: 0, h: 0.12, mat: m.darkMetal, collide: false });
+    b.box({ x: -11, z, w: 6, d: 0.12, y: 2.9, h: 0.08, mat: m.darkMetal, collide: false });
+  }
+  b.box({ x: -8.2, y: 0, z: -7.55, w: 1.0, h: 0.95, d: 2.9, mat: m.counter });
+  b.box({ x: -8.2, y: 0.95, z: -7.55, w: 0.9, h: 0.55, d: 1.5, mat: m.darkMetal, collide: false });
+  P.monitor(b, m, -8.5, -8.65, -PI / 2, 0.95);
+  b.box({ x: -8.2, y: 0, z: -2.45, w: 1.0, h: 0.78, d: 2.9, mat: m.counter });
+  for (const z of [-3.0, -2.45, -1.9]) P.monitor(b, m, -8.55, z, -PI / 2, 0.78, false);
+  b.box({ x: -8.2, y: 0, z: -5.0, w: 0.5, h: 1.0, d: 0.2, mat: m.darkMetal });
+  b.box({ x: -7.94, y: 1.0, z: -5.0, w: 0.02, h: 0.04, d: 0.12, mat: m.ledGreen, collide: false });
+  b.label('BADGE', -7.93, 0.7, -5.0, PI / 2, 0.3, 0.075);
+  // scanner arch + hanging sign
+  for (const z of [-6.2, -3.8]) b.box({ x: -10.5, z, w: 0.12, d: 0.12, y: 0, h: 2.3, mat: m.darkMetal });
+  b.box({ x: -10.5, y: 2.2, z: -5, w: 0.2, h: 0.2, d: 2.6, mat: m.darkMetal, collide: false });
+  b.plane({ x: -10.39, y: 2.3, z: -5, w: 0.7, h: 0.08, ry: PI / 2, mat: m.ledGreen });
+  b.label('SECURITY CHECKPOINT', -7.95, 2.8, -5, PI / 2, 2.0, 0.5, { bg: '#8a1c1c' });
+  for (const z of [-5.9, -4.1]) b.cyl({ x: -7.95, y: 3.05, z, r: 0.01, h: 1.95, mat: m.darkMetal, seg: 4 });
+  b.label('OFFICE WING', -13.83, 3.4, -5, PI / 2, 2.0, 0.5);
+  const cctv = screens.create('cctv', 2.0, 1.1, 384); cctv.position.set(-11, 1.9, -1.06); cctv.rotation.y = PI;
+  b.box({ x: -11, y: 1.3, z: -1.03, w: 2.1, h: 1.22, d: 0.03, mat: m.darkMetal, collide: false });
+  P.chair(b, m, -9.2, -2.45, PI / 2);
+  pop.add({ role: 'security', x: -9.7, z: -7.9, ry: PI / 2, pose: 'stand' });
+  pop.add({ role: 'security', x: -9.2, z: -2.45, ry: PI / 2, pose: 'sit' });
+  audio.emitter('murmur0', -10, 1.5, -5, { volume: 0.5 });
+  b.label('SCAN BADGE · EMPTY POCKETS', -13.83, 1.5, -7.5, PI / 2, 1.4, 0.35);
+
+  // ---------- scientists chatting, walkers ----------
+  const c = [-2.9, -2.2];
+  const sp = [[-3.6, -2.8, 'talk'], [-2.2, -2.6, 'stand'], [-3.0, -1.5, 'talk']];
+  for (const [x, z, pose] of sp) pop.add({ role: 'scientist', x, z, ry: faceTo(x, z, c[0], c[1]), pose });
+  audio.emitter('murmur0', c[0], 1.5, c[1], { volume: 0.9 });
+
+  pop.add({ role: 'employee', x: -4, z: -5.8, pose: 'walk', path: [[-4, -5.8], [4, -5.8]], speed: 1.05, clip: true });
+  pop.add({ role: 'scientist', x: -9, z: 5, pose: 'walk', path: [[-9, 5.0], [-2, 4.7], [5, 5.0], [12.4, 5.0]], speed: 1.0 });
+  pop.add({ role: 'employee', x: 3.5, z: 1.4, pose: 'walk', path: [[3.5, 1.4], [-3, 1.0], [-3.8, 0.2]], speed: 1.15 });
+
+  void R; void explorers;
+}
+
+return { buildLobby };
+})();
+
+const __m_world_Wings = (() => {
+
+const { Door } = __m_world_Door;
+const P = __m_world_Props;
+const { faceTo, rng } = __m_core_utils;
+/**
+ * The two wings. Each is a 30 m corridor (3 m wide) with 5 rooms on each side.
+ *   West wing  (side = -1): offices, meeting room, break room, records, supply   (carpet)
+ *   East wing  (side = +1): labs, briefing, telemetry, cryo, gear lockers         (tile) + Specimen Chamber window at the end
+ * Each room is its own merged "group" and is hidden whenever you are outside it with the door closed
+ * (cheap occlusion culling: a huge win for Quest draw calls).
+ */
+const PI = Math.PI, H = 2.8;
+
+class Room {
+  constructor(name, b) { this.name = name; this.bounds = b; this.extra = []; this.door = null; this.active = false; this.group = null; }
+  bind(builder) { this.group = builder.groups.get(this.name) || null; }
+  update(head) {
+    const B = this.bounds;
+    const inside = head.x > B.x0 - 0.3 && head.x < B.x1 + 0.3 && head.z > B.z0 - 0.3 && head.z < B.z1 + 0.3;
+    this.active = inside || (this.door && this.door.openish);
+    if (this.group) this.group.visible = this.active;
+    for (const e of this.extra) e.visible = this.active;
+  }
+}
+
+const LAYOUT = {
+  '-1': { n: ['office', 'office', 'meeting', 'office', 'records'], s: ['office', 'break', 'office', 'office', 'supply'] },
+  '1': { n: ['lab', 'lab', 'briefing', 'lab', 'telemetry'], s: ['lab', 'cold', 'lab', 'lockerroom', 'lab'] },
+};
+const TITLE = { office: 'OFFICE', meeting: 'MEETING', break: 'BREAK ROOM', records: 'RECORDS', supply: 'SUPPLY', lab: 'LAB', briefing: 'BRIEFING',
+  telemetry: 'TELEMETRY', cold: 'CRYO STORAGE', lockerroom: 'GEAR LOCKERS' };
+
+function buildWing(W, side) {
+  const { b, m, lights, pop, audio } = W, east = side > 0;
+  const xs = (i) => side * (14 + 6 * i);
+  const xMin = Math.min(xs(0), xs(5)), xMax = Math.max(xs(0), xs(5));
+  const floorMat = east ? m.labTile : m.carpet;
+  W.surfaces.push({ x0: xMin, z0: -6.5, x1: xMax, z1: -3.5, type: east ? 'tile' : 'carpet' });
+
+  // ---------- corridor shell ----------
+  b.floor(xMin, -6.5, xMax, -3.5, 0, floorMat);
+  b.ceiling(xMin, -6.5, xMax, -3.5, H, m.ceiling);
+  const ops = (north) => Array.from({ length: 5 }, (_, i) => { const xc = (xs(i) + xs(i + 1)) / 2; return { a: xc - 0.5, b: xc + 0.5, top: 2.1 }; });
+  b.wall({ axis: 'x', at: -6.5, from: xMin, to: xMax, h: H, t: 0.2, mat: m.wall, openings: ops(true) });
+  b.wall({ axis: 'x', at: -3.5, from: xMin, to: xMax, h: H, t: 0.2, mat: m.wall, openings: ops(false) });
+  b.wall({ axis: 'x', at: -11.5, from: xMin, to: xMax, h: H, t: 0.2, mat: m.wall });
+  b.wall({ axis: 'x', at: 1.5, from: xMin, to: xMax, h: H, t: 0.2, mat: m.wall });
+  for (let j = 1; j <= 5; j++) {
+    b.wall({ axis: 'z', at: xs(j), from: -11.5, to: -6.5, h: H, t: 0.15, mat: m.wall });
+    b.wall({ axis: 'z', at: xs(j), from: -3.5, to: 1.5, h: H, t: 0.15, mat: m.wall });
+  }
+  for (let k = 0; k < 7; k++) lights.addPanel(side * (16 + 4 * k), H - 0.02, -5, 1.2, 0.6, { flicker: k === (east ? 4 : 5) });
+  P.extinguisher(b, m, side * 20.5, -6.38, 0); P.extinguisher(b, m, side * 33, -3.62, PI);
+  P.waterCooler(b, m, side * 38, -3.75, PI);
+  P.plant(b, m, side * 15.2, -6.15);
+
+  // ---------- corridor end ----------
+  const ex = xs(5);
+  b.label('EXIT', ex - side * 0.12, 2.45, -5, east ? -PI / 2 : PI / 2, 0.5, 0.16, { bg: '#0a6b2d' });
+  if (!east) {
+    b.wall({ axis: 'z', at: ex, from: -6.5, to: -3.5, h: H, t: 0.2, mat: m.wall });
+    P.paperPlane(W, ex + 0.11, 1.6, -5, PI / 2, 0.8, 1.0, 'directory');
+    P.extinguisher(b, m, ex + 0.2, -3.9, PI / 2);
+  } else {
+    // Specimen Chamber: a dark room behind glass with a glowing tank
+    b.box({ x: ex, z: -5, w: 0.08, d: 3.0, y: 0, h: 2.7, mat: m.glass });
+    b.box({ x: ex, z: -5, w: 0.2, d: 3.0, y: 2.7, h: 0.1, mat: m.darkMetal, collide: false });
+    b.wall({ axis: 'x', at: -6.5, from: ex, to: ex + 7, h: H, t: 0.2, mat: m.wall }); b.wall({ axis: 'x', at: -3.5, from: ex, to: ex + 7, h: H, t: 0.2, mat: m.wall });
+    b.wall({ axis: 'z', at: ex + 7, from: -6.5, to: -3.5, h: H, t: 0.2, mat: m.wall });
+    b.floor(ex, -6.5, ex + 7, -3.5, 0, m.concrete); b.ceiling(ex, -6.5, ex + 7, -3.5, H, m.concrete);
+    b.cyl({ x: ex + 3.5, z: -5, r: 0.85, h: 2.3, mat: m.glassTank, seg: 24, collide: true });
+    b.cyl({ x: ex + 3.5, z: -5, r: 0.95, h: 0.15, mat: m.darkMetal, seg: 24 });
+    b.plane({ x: ex + 3.5, y: 0.02, z: -5, w: 3.2, h: 3.2, rx: -PI / 2, mat: m.glassTank });
+    audio.emitter('unease', ex + 3.5, 1.2, -5, { volume: 1.3, ref: 3, rolloff: 1.2 });
+    b.label('SPECIMEN CHAMBER', ex - 0.1, 2.35, -5, -PI / 2, 1.6, 0.4, { bg: '#7a1616' });
+    P.paperPlane(W, 42.6, 1.5, -6.38, 0, 0.55, 0.7, 'chamber');
+  }
+
+  // ---------- rooms ----------
+  let n = 0;
+  for (const north of [true, false]) {
+    const types = LAYOUT[side][north ? 'n' : 's'];
+    types.forEach((type, i) => {
+      const xa = xs(i), xb = xs(i + 1), xc = (xa + xb) / 2, x0 = Math.min(xa, xb), x1 = Math.max(xa, xb);
+      const wallZ = north ? -6.5 : -3.5, z0 = north ? -11.5 : -3.5, z1 = north ? -6.5 : 1.5;
+      const name = `room_${east ? 'E' : 'W'}${north ? 'N' : 'S'}${i}`;
+      const room = new Room(name, { x0: x0 + 0.1, x1: x1 - 0.1, z0, z1 });
+      W.rooms.push(room); W.currentRoom = room;
+      n++;
+
+      const label = `${TITLE[type]}${['office', 'lab'].includes(type) ? ' ' + String(n).padStart(2, '0') : ''}`;
+      room.door = new Door(W, { axis: 'x', at: wallZ, c: xc, w: 1.0, h: 2.1, hinge: i % 2 ? 1 : -1, side: north ? -1 : 1, name: label });
+      b.label(label, xc + 0.95, 1.75, north ? wallZ + 0.105 : wallZ - 0.105, north ? 0 : PI, 0.55, 0.14);
+
+      const r = {
+        x0, x1, z0, z1, xc, room, idx: n, rnd: rng(900 + n * 31), doorRy: north ? 0 : PI, backRy: north ? PI : 0,
+        at: (u, v) => [xc + u, north ? -6.5 - v : -3.5 + v],
+      };
+      b.group(name, () => {
+        b.floor(x0, z0, x1, z1, 0, ['lab', 'cold', 'lockerroom', 'telemetry', 'briefing'].includes(type) ? m.labTile : m.carpet);
+        b.ceiling(x0, z0, x1, z1, H, m.ceiling);
+        lights.addPanel(xc, H - 0.02, (z0 + z1) / 2, 1.2, 0.6, { flicker: r.idx % 7 === 3 });
+        if (type === 'meeting' || type === 'briefing') lights.addPanel(xc, H - 0.02, (z0 + z1) / 2 + (north ? -1.2 : 1.2), 1.2, 0.6);
+        FILL[type](W, r);
+      });
+    });
+  }
+  W.currentRoom = null;
+
+  // corridor walkers
+  pop.add({ role: east ? 'scientist' : 'employee', x: side * 18, z: -5, pose: 'walk', path: [[side * 18, -5], [side * 41, -5]], speed: 1.0, clip: true });
+}
+
+// ---------------- room contents (local frame: u = across the room, v = from the door toward the back wall) ----------------
+const seated = (W, r, x, z, ry, role = 'employee', rest = false) => W.pop.add({ role, x, z, ry, pose: 'sit', rest, room: r.room });
+const standing = (W, r, x, z, ry, role = 'employee', pose = 'stand') => W.pop.add({ role, x, z, ry, pose, room: r.room });
+
+const FILL = {
+  office(W, r) {
+    const { b, m, audio } = W, [dx, dz] = r.at(0, 4.45), [cx, cz] = r.at(0, 3.55);
+    P.desk(b, m, dx, dz, r.doorRy, 1.6, 0.8); P.monitor(b, m, ...r.at(0, 4.55), r.doorRy);
+    P.chair(b, m, cx, cz, r.backRy); seated(W, r, cx, cz, r.backRy);
+    P.cabinet(b, m, ...r.at(2.55, 4.55), r.doorRy); P.shelf(b, m, ...r.at(-2.3, 4.7), r.doorRy, r.rnd);
+    P.plant(b, m, ...r.at(-2.5, 0.6));
+    P.whiteboard(b, m, ...r.at(r.idx % 2 ? -2.88 : 2.88, 2.5).slice(0, 1), 1.0, r.at(r.idx % 2 ? -2.88 : 2.88, 2.5)[1], r.idx % 2 ? PI / 2 : -PI / 2, 1.4, 0.9);
+    const note = ['officeA', 'officeB', 'officeC'][r.idx % 3];
+    P.stickyNote(W, ...[r.at(0.5, 4.2)[0], 0.775, r.at(0.5, 4.2)[1]], r.doorRy, note, true);
+    if (r.idx % 2) audio.emitter('typing', cx, 1.0, cz, { volume: 0.5, ref: 1.2, max: 14 });
+  },
+  meeting(W, r) {
+    const { b, m } = W;
+    P.table(b, m, ...r.at(0, 2.5), 0, 3.2, 1.1);
+    for (const u of [-1, 0, 1]) {
+      const [x1, z1] = r.at(u, 1.65), [x2, z2] = r.at(u, 3.35);
+      P.chair(b, m, x1, z1, r.backRy); P.chair(b, m, x2, z2, r.doorRy);
+    }
+    seated(W, r, ...r.at(-1, 1.65), r.backRy, 'scientist', true); seated(W, r, ...r.at(1, 1.65), r.backRy, 'employee', true); seated(W, r, ...r.at(0, 3.35), r.doorRy, 'employee', true);
+    P.whiteboard(b, m, ...r.at(0, 4.88), 0.9, r.doorRy, 2.4, 1.2);
+  },
+  break(W, r) {
+    const { b, m } = W;
+    P.fridge(b, m, ...r.at(-2.4, 4.55), r.doorRy); P.vending(b, m, ...r.at(2.3, 4.5), r.doorRy); P.waterCooler(b, m, ...r.at(0.8, 4.7), r.doorRy);
+    P.table(b, m, ...r.at(0, 1.6), 0, 1.0, 1.0);
+    P.chair(b, m, ...r.at(-0.85, 1.6), PI / 2); P.chair(b, m, ...r.at(0.85, 1.6), -PI / 2);
+    const a = r.at(-1.5, 3.4), c = r.at(-0.6, 3.5);
+    standing(W, r, a[0], a[1], faceTo(a[0], a[1], c[0], c[1]), 'employee', 'talk'); standing(W, r, c[0], c[1], faceTo(c[0], c[1], a[0], a[1]));
+    P.plant(b, m, ...r.at(2.5, 0.6));
+  },
+  records(W, r) {
+    const { b, m } = W;
+    for (const u of [-2.3, -0.8, 0.8, 2.3]) P.shelf(b, m, ...r.at(u, 4.7), r.doorRy, r.rnd);
+    for (const u of [-1.1, 1.1]) P.shelf(b, m, ...r.at(u, 2.9), r.doorRy, r.rnd, 1.0, 2.0, 0.35);
+    const p = r.at(0, 3.7); standing(W, r, p[0], p[1], faceTo(p[0], p[1], ...r.at(0, 4.8)));
+    P.stickyNote(W, r.at(-2.3, 4.5)[0], 1.3, r.at(-2.3, 4.5)[1], r.doorRy, 'records');
+  },
+  supply(W, r) {
+    const { b, m } = W;
+    for (const u of [-2.2, -0.7, 0.8, 2.3]) P.shelf(b, m, ...r.at(u, 4.7), r.doorRy, r.rnd);
+    for (let i = 0; i < 6; i++) { const [x, z] = r.at(-2 + (i % 3) * 0.7, 1.0 + Math.floor(i / 3) * 0.6); b.box({ x, z, w: 0.5, d: 0.5, h: 0.4 + (i % 2) * 0.2, mat: m.wood, ry: i * 0.3 }); }
+  },
+  lab(W, r) {
+    const { b, m, audio } = W;
+    P.labBench(b, m, ...r.at(0, 2.0), r.doorRy, 2.6); P.labBench(b, m, ...r.at(0, 3.7), r.doorRy, 2.6);
+    const [hx, hz] = r.at(-2.1, 4.5);
+    b.box({ x: hx, z: hz, w: 1.2, d: 0.8, h: 2.2, mat: m.plastic, ry: r.doorRy });
+    b.local(hx, hz, r.doorRy).box(0, 0.9, 0.41, 1.1, 1.0, 0.03, m.glass, { collide: false });
+    const a = r.at(-0.8, 1.3), c = r.at(0.9, 1.3);
+    standing(W, r, a[0], a[1], r.backRy, 'scientist', 'talk'); standing(W, r, c[0], c[1], r.backRy, 'scientist');
+    P.whiteboard(b, m, ...r.at(2.88 * (r.idx % 2 ? 1 : -1), 3.0).slice(0, 1), 1.0, r.at(2.88 * (r.idx % 2 ? 1 : -1), 3.0)[1], r.idx % 2 ? -PI / 2 : PI / 2, 1.3, 0.9);
+    P.stickyNote(W, r.at(0.9, 2.0)[0], 0.915, r.at(0.9, 2.0)[1], r.doorRy, 'lab', true);
+    audio.emitter('hum', ...[r.at(0, 3.7)[0], 1.2, r.at(0, 3.7)[1]], { volume: 0.25, ref: 1.5, max: 12 });
+  },
+  cold(W, r) {
+    const { b, m } = W;
+    for (const u of [-2, -1, 0, 1]) { const [x, z] = r.at(u, 4.4); b.cyl({ x, z, r: 0.3, h: 1.1, mat: m.metal, seg: 14, collide: true }); b.plane({ x, y: 1.0, z: z + (r.doorRy ? -0.31 : 0.31), w: 0.08, h: 0.08, ry: r.doorRy, mat: m.ledBlue }); }
+    P.shelf(b, m, ...r.at(2.3, 4.7), r.doorRy, r.rnd);
+    const p = r.at(0, 2.8); standing(W, r, p[0], p[1], r.backRy, 'scientist');
+  },
+  briefing(W, r) {
+    const { b, m, screens } = W;
+    P.table(b, m, ...r.at(0, 2.8), 0, 3.8, 1.2, 0.75, m.darkWood);
+    for (const u of [-1.3, 0, 1.3]) { P.chair(b, m, ...r.at(u, 1.9), r.backRy); P.chair(b, m, ...r.at(u, 3.7), r.doorRy); }
+    seated(W, r, ...r.at(-1.3, 3.7), r.doorRy, 'explorer', true); seated(W, r, ...r.at(1.3, 3.7), r.doorRy, 'explorer', true);
+    const p = r.at(2.2, 4.2); standing(W, r, p[0], p[1], faceTo(p[0], p[1], ...r.at(0, 2.8)), 'scientist', 'talk');
+    const s = screens.create('telemetry', 2.6, 1.46, 512), [sx, sz] = r.at(0, 4.86);
+    s.position.set(sx, 1.7, sz); s.rotation.y = r.doorRy; r.room.extra.push(s);
+  },
+  telemetry(W, r) {
+    const { b, m, screens, audio } = W;
+    for (const u of [-2.4, -1.7, 1.7, 2.4]) P.serverRack(b, m, ...r.at(u, 4.4), r.doorRy, r.rnd);
+    const s = screens.create('telemetry', 2.0, 1.12, 512), [sx, sz] = r.at(0, 4.86);
+    s.position.set(sx, 1.7, sz); s.rotation.y = r.doorRy; r.room.extra.push(s);
+    for (const u of [-1.1, 1.1]) {
+      const [dx, dz] = r.at(u, 3.2), [cx, cz] = r.at(u, 2.4);
+      P.desk(b, m, dx, dz, r.doorRy, 1.3, 0.7); P.monitor(b, m, ...r.at(u, 3.3), r.doorRy); P.chair(b, m, cx, cz, r.backRy); seated(W, r, cx, cz, r.backRy, 'scientist');
+    }
+    P.stickyNote(W, r.at(0.4, 3.1)[0], 0.775, r.at(0.4, 3.1)[1], r.doorRy, 'telemetry', true);
+    audio.emitter('hum', r.xc, 1.2, r.at(0, 4)[1], { volume: 0.45, ref: 1.5, max: 14 });
+  },
+  lockerroom(W, r) {
+    const { b, m } = W;
+    P.lockers(b, m, ...r.at(0, 4.7), r.doorRy, 6);
+    P.table(b, m, ...r.at(0, 2.5), 0, 2.4, 0.5, 0.45, m.metal);
+    const p = r.at(-1.5, 1.6); standing(W, r, p[0], p[1], faceTo(p[0], p[1], ...r.at(0, 4.7)), 'explorer');
+  },
+};
+
+return { buildWing };
+})();
+
+const __m_world_Level0 = (() => {
+
+const { rng } = __m_core_utils;
+const { NOTES } = __m_data_story;
+const P = __m_world_Props;
+/**
+ * LEVEL 0: THE BACKROOMS  (and the airlock that leads to it)
+ * Physically it sits 600 m north of the HQ, far outside the view distance; walking to the end of the airlock fades to black
+ * and teleports you there. Layout = random "rooms" (seeded, so everybody gets the same maze) plus hand-built set pieces.
+ * To add a location: add an entry to SPECIAL (a rectangle of maze cells) and a builder function for it.
+ */
+const PI = Math.PI;
+const CELL = 3, N = 24, H = 2.9, OX = -36, OZ = -672;
+const cx = (gx) => OX + gx * CELL, cz = (gy) => OZ + gy * CELL;
+const LEVEL0 = { start: { x: 0, z: -603, yaw: 0 }, threshold: -300 };
+
+const MOOD = {
+  hq: { fog: [0x0b1220, 45, 120], hemi: [0xdde8ff, 0x2a2c30, 1.15], env: 0.55, pool: [0xeef3ff, 20], hum: 0.2, hvac: 0.22, unease: 0.07 },
+  l0: { fog: [0x7a6d34, 4, 36], hemi: [0xffeeb0, 0x4a4020, 0.8], env: 0.28, pool: [0xffe39a, 15], hum: 0.5, hvac: 0.06, unease: 0.16 },
+};
+
+/** A readable sheet of paper lying flat on a surface. */
+function flatNote(W, x, y, z, ry, key) {
+  const n = NOTES[key];
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.2), P.paperMat(key, n.title, n.text));
+  mesh.position.set(x, y, z); mesh.rotation.set(-PI / 2, ry, 0, 'YXZ');
+  W.root.add(mesh); W.currentRoom?.extra.push(mesh);
+  return P.readable(W, mesh, key);
+}
+
+// ---------------------------------------------------------------- maze
+function genMaze(R) {
+  const hE = Array.from({ length: N + 1 }, () => Array(N).fill(false));      // horizontal wall segments, hE[line][col]
+  const vE = Array.from({ length: N }, () => Array(N + 1).fill(false));      // vertical wall segments,   vE[row][line]
+  for (let i = 0; i < N; i++) { hE[0][i] = hE[N][i] = true; vE[i][0] = vE[i][N] = true; }
+  const divide = (x, y, w, h) => {                                           // recursive division: always leaves a gap, so it is always connected
+    if ((w < 3 && h < 3) || (w * h <= 12 && R() < 0.5)) return;
+    const horiz = w < h ? true : w > h ? false : R() < 0.5;
+    if (horiz && h >= 2) {
+      const wy = y + 1 + Math.floor(R() * (h - 1));
+      for (let i = 0; i < w; i++) hE[wy][x + i] = true;
+      for (let k = 0; k < (w >= 5 ? 2 : 1); k++) hE[wy][x + Math.floor(R() * w)] = false;
+      divide(x, y, w, wy - y); divide(x, wy, w, y + h - wy);
+    } else if (w >= 2) {
+      const wx = x + 1 + Math.floor(R() * (w - 1));
+      for (let i = 0; i < h; i++) vE[y + i][wx] = true;
+      for (let k = 0; k < (h >= 5 ? 2 : 1); k++) vE[y + Math.floor(R() * h)][wx] = false;
+      divide(x, y, wx - x, h); divide(wx, y, x + w - wx, h);
+    }
+  };
+  divide(0, 0, N, N);
+  for (let l = 1; l < N; l++) for (let i = 0; i < N; i++) { if (R() < 0.07) hE[l][i] = false; if (R() < 0.07) vE[i][l] = false; }   // extra gaps = loops
+  return { hE, vE };
+}
+
+/** Rectangles of cells that get hand-built content. x,y,w,h in cells. `doors`: how many gaps to cut on each side. */
+const SPECIAL = {
+  start: { x: 10, y: 21, w: 4, h: 3, doors: { n: 2, w: 1, e: 1, s: 0 } },
+  pillars: { x: 8, y: 8, w: 8, h: 7, doors: { n: 1, s: 1, w: 1, e: 1 } },
+  camp: { x: 2, y: 2, w: 4, h: 4, doors: { n: 0, s: 1, w: 0, e: 1 } },
+  flood: { x: 16, y: 2, w: 6, h: 5, doors: { n: 0, s: 1, w: 1, e: 0 } },
+  lobby: { x: 1, y: 14, w: 7, h: 6, doors: { n: 1, s: 0, w: 0, e: 1 } },
+  vending: { x: 18, y: 14, w: 2, h: 2, doors: { n: 0, s: 1, w: 0, e: 0 } },
+};
+
+function carve(grid, r, R) {
+  const { hE, vE } = grid;
+  for (let gy = r.y + 1; gy < r.y + r.h; gy++) for (let gx = r.x; gx < r.x + r.w; gx++) hE[gy][gx] = false;
+  for (let gx = r.x + 1; gx < r.x + r.w; gx++) for (let gy = r.y; gy < r.y + r.h; gy++) vE[gy][gx] = false;
+  const cut = (arr, line, from, len, n) => {
+    if (line <= 0 || line >= N || !n) return;
+    for (let k = 0; k < n; k++) arr(line, from + Math.floor(R() * len));
+  };
+  const h = (l, i) => { hE[l][i] = false; }, v = (l, i) => { vE[i][l] = false; };
+  cut(h, r.y, r.x, r.w, r.doors.n); cut(h, r.y + r.h, r.x, r.w, r.doors.s);
+  cut(v, r.x, r.y, r.h, r.doors.w); cut(v, r.x + r.w, r.y, r.h, r.doors.e);
+}
+
+// ---------------------------------------------------------------- set pieces
+function buildStart(W, audio) {
+  const { b, m } = W;
+  b.box({ x: 0, y: 0, z: -600.12, w: 1.3, h: 2.2, d: 0.06, mat: m.metal, collide: false });
+  b.box({ x: 0, y: 2.2, z: -600.12, w: 1.5, h: 0.08, d: 0.08, mat: m.darkMetal, collide: false });
+  b.label('RETURN  TO  ARCO  HQ', 0, 2.55, -600.16, PI, 1.6, 0.4, { bg: '#1a5a2a' });
+  b.plane({ x: 0.75, y: 1.1, z: -600.16, w: 0.1, h: 0.1, ry: PI, mat: W.m.ledGreen });
+  P.table(b, m, -3.6, -607.4, 0, 1.6, 0.8, 0.75, m.wood);
+  flatNote(W, -3.6, 0.76, -607.4, 0.2, 'entryNote');
+  b.box({ x: 4.2, y: 0, z: -607.6, w: 0.7, h: 0.5, d: 0.5, mat: m.wood });
+  b.box({ x: 4.2, y: 0.5, z: -607.6, w: 0.6, h: 0.35, d: 0.45, mat: m.yellow });
+  b.label('ENTRY POINT  0-A', -3.0, 1.9, -609.0 + 0.12, 0, 1.4, 0.35, { bg: '#7a1616' });
+  audio.emitter('hum', 0, 2.4, -604, { volume: 0.7, ref: 3 });
+}
+
+function buildPillars(W) {
+  const { b, m } = W, R = rng(31), r = SPECIAL.pillars;
+  for (let gx = r.x + 1; gx < r.x + r.w; gx++) for (let gy = r.y + 1; gy < r.y + r.h; gy++) {
+    if ((gx + gy) % 2) continue;
+    b.box({ x: cx(gx), y: 0, z: cz(gy), w: 0.75, h: H, d: 0.75, mat: m.wallpaper });
+  }
+  const x = cx(r.x + 4), z = cz(r.y + 3.5);
+  P.chair(b, m, x, z, PI * 0.12, m.fabricGray);
+  P.stickyNote(W, cx(r.x + 2) + 0.2, 1.4, cz(r.y + 2) + 0.38, 0, 'pillarNote');
+  void R;
+}
+
+function buildCamp(W) {
+  const { b, m } = W, r = SPECIAL.camp, x0 = cx(r.x), z0 = cz(r.y);
+  const tent = (x, z, ry) => b.local(x, z, ry).box(0, 0, 0, 2.2, 0.9, 1.7, m.fabricRed, { collide: true }).box(0, 0.9, 0, 2.0, 0.35, 1.2, m.fabricRed).box(0, 1.25, 0, 1.6, 0.15, 0.7, m.fabricRed).box(0, 0.05, 0.86, 0.8, 0.8, 0.03, m.black);
+  tent(x0 + 3.2, z0 + 2.4, 0.15); tent(x0 + 8.6, z0 + 2.8, -0.2);
+  P.table(b, m, x0 + 5.9, z0 + 7.6, 0.1, 1.8, 0.8, 0.8, m.wood);
+  flatNote(W, x0 + 5.7, 0.81, z0 + 7.55, 0.4, 'team7a');
+  flatNote(W, x0 + 6.2, 0.81, z0 + 7.7, -0.3, 'team7b');
+  b.sphere({ x: x0 + 5.3, y: 0.93, z: z0 + 7.5, r: 0.1, mat: m.lampWarm });
+  for (const [x, z, ry] of [[0.6, 9.7, 0], [1.9, 10.0, 0.4], [10.6, 8.7, -0.2], [11.3, 6.0, 0]]) b.local(x0 + x, z0 + z, ry).box(0, 0, 0, 0.8, 0.55, 0.6, m.wood, { collide: true }).box(0, 0.55, 0, 0.7, 0.4, 0.5, m.yellow);
+  b.box({ x: x0 + 1.6, y: 0, z: z0 + 6.2, w: 0.7, h: 0.35, d: 1.9, mat: m.fabricGray, ry: 0.1 });
+  b.local(x0 + 8.4, z0 + 9.6, 0.5).cyl(0, 0, 0, 0.32, 0.36, m.black, { collide: true });     // spent lantern/stove
+  flatNote(W, x0 + 8.4, 0.37, z0 + 9.6, 0, 'team7c');
+  b.label('TEAM 7  BASE CAMP', x0 + 6, 1.9, z0 + 0.12, 0, 1.6, 0.4, { bg: '#7a1616' });
+  P.paperPlane(W, x0 + 11.88, 1.5, z0 + 5.0, -PI / 2, 0.45, 0.55, 'team7d');
+}
+
+function buildFlood(W) {
+  const { b, m } = W, r = SPECIAL.flood, x0 = cx(r.x), z0 = cz(r.y), w = r.w * CELL, d = r.h * CELL;
+  b.plane({ x: x0 + w / 2, y: 0.16, z: z0 + d / 2, w, h: d, rx: -PI / 2, mat: m.l0water });
+  for (const [x, z, ry] of [[3, 3.5, 0.3], [11, 10, -0.5], [14.5, 4, 0.1]]) b.local(x0 + x, z0 + z, ry).box(0, 0, 0, 0.9, 0.5, 0.7, m.wood, { collide: true }).box(0, 0.5, 0, 0.8, 0.3, 0.6, m.yellow);
+  b.box({ x: x0 + 9, y: 0.05, z: z0 + 7.3, w: 1.1, h: 0.14, d: 0.8, mat: m.wood, ry: 0.6 });     // a floating pallet
+  P.table(b, m, x0 + 15.3, z0 + 12.6, 0, 1.4, 0.8, 0.75, m.metal);
+  flatNote(W, x0 + 15.3, 0.76, z0 + 12.6, 0.2, 'floodNote');
+  b.label('LEVEL 0   SUBSECTION  F', x0 + 9, 1.9, z0 + 0.12, 0, 1.8, 0.4, { bg: '#16407a' });
+  W.surfaces.unshift({ x0, z0, x1: x0 + w, z1: z0 + d, type: 'water' });
+}
+
+function buildWrongLobby(W, audio) {
+  const { b, m } = W, r = SPECIAL.lobby, x0 = cx(r.x), z0 = cz(r.y), w = r.w * CELL, d = r.h * CELL;
+  b.floor(x0 + 0.1, z0 + 0.1, x0 + w - 0.1, z0 + d - 0.1, 0.012, m.tile);
+  const dx = x0 + w / 2, dz = z0 + 7.2;
+  P.desk(b, m, dx, dz, 0, 5.0, 0.9);
+  P.chair(b, m, dx - 1, dz + 1.1, 0.2, m.fabricBlue); P.chair(b, m, dx + 1, dz + 1.1, PI - 0.1, m.fabricBlue);   // facing the wrong way
+  flatNote(W, dx - 0.3, 1.08, dz - 0.1, 0.1, 'wrongLog');
+  b.label('WELCOME TO ARCO', dx, 2.2, z0 + 0.12, 0, 2.6, 0.6, { bg: '#7a1616' });
+  b.label('YOU ARE ALREADY CHECKED IN', x0 + w - 0.12, 2.0, z0 + 9, -PI / 2, 2.2, 0.4);
+  P.couch(b, m, x0 + 3, z0 + 16, PI, 2.4, m.fabricGray);            // a waiting area facing the wall
+  P.plant(b, m, x0 + 1.0, z0 + 1.0); P.plant(b, m, x0 + w - 1.0, z0 + 1.0); P.plant(b, m, x0 + 1.0, z0 + d - 1.0);
+  b.box({ x: x0 + w - 3, y: 0, z: z0 + d - 0.2, w: 2.4, h: 2.5, d: 0.12, mat: m.darkMetal, collide: false });
+  b.label('LEVEL 0  EXPEDITION GATE', x0 + w - 3, 2.65, z0 + d - 0.28, PI, 2.2, 0.5, { bg: '#7a1616' });
+  audio.emitter('hvac', dx, 1.5, dz, { volume: 0.6 });
+}
+
+function buildVending(W, audio) {
+  const { b, m } = W, r = SPECIAL.vending, x0 = cx(r.x), z0 = cz(r.y);
+  P.vending(b, m, x0 + 1.4, z0 + 0.5, 0); P.vending(b, m, x0 + 3.0, z0 + 0.5, 0);
+  P.table(b, m, x0 + 4.2, z0 + 4.2, 0, 1.2, 0.6, 0.45, m.wood);
+  P.paperPlane(W, x0 + 0.04, 1.4, z0 + 3.0, PI / 2, 0.4, 0.5, 'vendingNote');
+  audio.emitter('hvac', x0 + 2, 1.2, z0 + 1, { volume: 0.5, ref: 1.5 });
+}
+
+// ---------------------------------------------------------------- airlock between HQ and Level 0
+function buildAirlock(W) {
+  const { b, m, lights } = W;
+  b.floor(9.0, -19.6, 11.4, -12.1, 0.0, m.tile);
+  b.ceiling(9.0, -19.6, 11.4, -12.1, 3.2, m.ceiling);
+  b.wall({ axis: 'z', at: 9.0, from: -19.6, to: -12.0, h: 3.2, t: 0.2, mat: m.wall });
+  b.wall({ axis: 'z', at: 11.4, from: -19.6, to: -12.0, h: 3.2, t: 0.2, mat: m.wall });
+  b.wall({ axis: 'x', at: -19.6, from: 8.9, to: 11.5, h: 3.2, t: 0.2, mat: m.wall });
+  b.floor(9.0, -19.6, 11.4, -18.6, 0.012, m.hazard);
+  b.label('LEVEL 0   TRANSIT', 10.2, 2.7, -19.48, 0, 1.8, 0.45, { bg: '#7a1616' });
+  b.label('KEEP MOVING', 10.2, 2.15, -19.48, 0, 1.2, 0.3);
+  b.plane({ x: 10.2, y: 1.2, z: -19.49, w: 1.6, h: 2.2, mat: m.black });
+  lights.addPanel(10.2, 3.18, -14.5, 1.2, 0.6); lights.addPanel(10.2, 3.18, -17.8, 1.2, 0.6, { flicker: true });
+  W.surfaces.unshift({ x0: 9, z0: -19.6, x1: 11.4, z1: -12.1, type: 'tile' });
+}
+
+// ---------------------------------------------------------------- the whole level + transit logic
+function buildLevel0(W, amb) {
+  const { b, m, lights, audio, engine, player, hud } = W, R = rng(777);
+  buildAirlock(W);
+
+  const grid = genMaze(R);
+  for (const r of Object.values(SPECIAL)) carve(grid, r, R);
+  const { hE, vE } = grid;
+  const extra = [];
+  W.currentRoom = { extra };
+
+  b.group('level0', () => {
+    b.floor(OX, OZ, OX + N * CELL, OZ + N * CELL, 0, m.l0carpet);
+    b.ceiling(OX, OZ, OX + N * CELL, OZ + N * CELL, H, m.l0ceiling);
+    for (let l = 0; l <= N; l++) {                                                  // merge neighbouring wall segments into long runs
+      for (let i = 0; i < N; i++) if (hE[l][i]) { let j = i; while (j + 1 < N && hE[l][j + 1]) j++; b.wall({ axis: 'x', at: cz(l), from: cx(i), to: cx(j + 1), h: H, t: 0.2, mat: m.wallpaper }); i = j; }
+      for (let i = 0; i < N; i++) if (vE[i][l]) { let j = i; while (j + 1 < N && vE[j + 1][l]) j++; b.wall({ axis: 'z', at: cx(l), from: cz(i), to: cz(j + 1), h: H, t: 0.2, mat: m.wallpaper }); i = j; }
+    }
+    buildStart(W, audio); buildPillars(W); buildCamp(W); buildFlood(W); buildWrongLobby(W, audio); buildVending(W, audio);
+  });
+  W.currentRoom = null;
+
+  // fluorescent panels on a 6 m lattice; a few are dead (dark patches), a few flicker
+  const wrong = SPECIAL.lobby, flood = SPECIAL.flood;
+  for (let gy = 0; gy < N; gy++) for (let gx = 0; gx < N; gx++) {
+    if ((gx + gy) % 2) continue;
+    if (R() < 0.12) continue;
+    const inWrong = gx >= wrong.x && gx < wrong.x + wrong.w && gy >= wrong.y && gy < wrong.y + wrong.h;
+    const inFlood = gx >= flood.x && gx < flood.x + flood.w && gy >= flood.y && gy < flood.y + flood.h;
+    lights.addPanel(cx(gx) + 1.5, H - 0.02, cz(gy) + 1.5, 1.2, 0.6, { flicker: R() < (inWrong || inFlood ? 0.35 : 0.07), color: [1, 0.93, 0.66] });
+  }
+  W.surfaces.push({ x0: OX, z0: OZ, x1: OX + N * CELL, z1: OZ + N * CELL, type: 'carpet' });
+
+  // ---- black fade (a quad glued in front of the eyes: works in VR too) ----
+  const fade = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
+  fade.position.z = -0.15; fade.renderOrder = 2000; fade.visible = false; fade.frustumCulled = false; engine.camera.add(fade);
+
+  let mood = 'hq', st = null;
+  const applyMood = (k) => {
+    mood = k; const M = MOOD[k];
+    engine.setMood(M); lights.setTint(M.pool[0], M.pool[1]);
+    amb.hum.setVolume(M.hum); amb.hvac.setVolume(M.hvac); amb.unease.setVolume(M.unease);
+  };
+  const go = (dest, msg) => { if (st) return; st = { phase: 'out', t: 0, dest, msg }; audio.play2D('zap', 0.5, 0.7); };
+  const grp = () => b.groups.get('level0');
+
+  W.updatables.push({
+    update(dt) {
+      const h = player.head, inL0 = h.z < LEVEL0.threshold;
+      if (inL0 !== (mood === 'l0')) applyMood(inL0 ? 'l0' : 'hq');
+      const g = grp(); if (g) g.visible = inL0;
+      for (const e of extra) e.visible = inL0;
+
+      if (!st) {
+        if (!inL0 && h.z < -18.7 && h.x > 9.0 && h.x < 11.4) go({ ...LEVEL0.start }, 'LEVEL 0.  Stay quiet. Mark your path.');
+        else if (inL0 && h.z > -600.9 && h.x > -0.9 && h.x < 0.9) go({ x: 10.2, z: -14.8, yaw: PI }, 'Returned to ARCO HQ.');
+        return;
+      }
+      st.t += dt; fade.visible = true;
+      if (st.phase === 'out') {
+        fade.material.opacity = Math.min(1, st.t / 0.4);
+        if (st.t >= 0.4) { player.teleport(st.dest.x, st.dest.z, st.dest.yaw); st.phase = 'in'; st.t = 0; audio.play2D('thud', 0.5, 0.6); if (st.msg) hud.toast(st.msg); }
+      } else {
+        fade.material.opacity = Math.max(0, 1 - st.t / 0.9);
+        if (st.t >= 0.9) { fade.visible = false; st = null; }
+      }
+    },
+  });
+  applyMood('hq');
+}
+
+return { LEVEL0, buildLevel0 };
+})();
+
+const __m_world_World = (() => {
+
+const { createTextures } = __m_world_Textures;
+const { createMaterials } = __m_world_Materials;
+const { Builder } = __m_world_Builder;
+const { LightSystem } = __m_world_Lights;
+const { Screens } = __m_world_Screens;
+const { Population } = __m_world_NPC;
+const { buildExterior } = __m_world_Exterior;
+const { buildLobby } = __m_world_Lobby;
+const { buildWing } = __m_world_Wings;
+const { buildLevel0, LEVEL0 } = __m_world_Level0;
+/**
+ * Assembles the whole level. To add a new area later (e.g. Level 0, the Backrooms), write a build function
+ * like buildLobby(W) and call it here. `W` is the toolbox every builder receives.
+ */
+function createWorld({ engine, collision, audio, interaction, player, hud }) {
+  const root = new THREE.Group(); root.name = 'world';
+  engine.scene.add(root);
+
+  const T = createTextures(engine.renderer);
+  const m = createMaterials(T);
+  const b = new Builder(root, collision, m); b.atlas = T.atlas;
+
+  const W = {
+    engine, collision, audio, interaction, player, hud, root, T, m, b,
+    lights: new LightSystem(engine.scene), screens: new Screens(engine.scene),
+    updatables: [], rooms: [], surfaces: [], currentRoom: null,
+    doorsNode: new THREE.Group(), npcNode: new THREE.Group(),
+  };
+  root.add(W.doorsNode, W.npcNode);
+  W.pop = new Population(W);
+
+  buildExterior(W);
+  buildLobby(W);
+  buildWing(W, -1);   // west: offices
+  buildWing(W, +1);   // east: labs
+
+  const amb = {
+    hum: audio.ambient('hum', 0.2),       // fluorescent buzz everywhere
+    hvac: audio.ambient('hvac', 0.22),    // air handling
+    unease: audio.ambient('unease', 0.07), // barely audible low tone (it's a horror game)
+  };
+  buildLevel0(W, amb);   // the Expedition Gate airlock + the Backrooms (Level 0)
+
+  T.atlas.bake();
+  b.finalize();
+  W.lights.build(T.glow);
+  W.pop.build();
+  W.rooms.forEach((r) => r.bind(b));
+
+  const surfaceAt = (x, z) => {
+    for (const s of W.surfaces) if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1) return s.type;
+    return 'tile';
+  };
+
+  return {
+    spawn: { x: 0, z: 2.6, yaw: 0 },
+    textures: T,
+    lights: W.lights,
+    surfaceAt,
+    update(dt, t) {
+      const head = player.head;
+      for (const u of W.updatables) u.update(dt, t);
+      for (const r of W.rooms) r.update(head);
+      W.lights.update(dt, t, head, audio);
+      W.screens.update(dt);
+      W.pop.update(dt, t, head);
+    },
+  };
+}
+
+return { createWorld };
+})();
+
+const __m_main = (() => {
+const { CONFIG } = __m_config;
+const { Engine } = __m_core_Engine;
+const { Input } = __m_core_Input;
+const { Player } = __m_core_Player;
+const { CollisionWorld } = __m_core_Collision;
+const { AudioSystem } = __m_core_Audio;
+const { Interaction } = __m_core_Interaction;
+const { XRControllers } = __m_core_XRControllers;
+const { HUD } = __m_ui_HUD;
+const { createWorld } = __m_world_World;
+const $ = (id) => document.getElementById(id);
+const overlay = $('overlay'), statusEl = $('status');
+
+function status(text, kind = 'ok') {
+  const li = document.createElement('li'); li.className = kind; li.textContent = text; statusEl.appendChild(li);
+}
+/** There is no dev console inside a VR headset, so show errors right on the start screen. */
+function fail(err) {
+  console.error(err);
+  $('loading').textContent = 'Something went wrong while starting.';
+  status(`Error: ${err && err.message ? err.message : err}`, 'bad');
+  const stack = String(err && err.stack ? err.stack : '').split('\n').slice(0, 4).join(' | ');
+  if (stack) status(stack, 'bad');
+}
+window.addEventListener('error', (e) => fail(e.error || e.message));
+window.addEventListener('unhandledrejection', (e) => fail(e.reason));
+
+async function boot() {
+  if (!window.isSecureContext) status('Not a secure (HTTPS) page: VR and sound may be blocked.', 'warn');
+  await new Promise((r) => requestAnimationFrame(r));   // let the loading text paint first
+
+  const engine = new Engine($('app'));
+  const input = new Input(engine);
+  const collision = new CollisionWorld();
+  const audio = new AudioSystem(engine.camera, engine.scene);
+  const hud = new HUD(engine);
+  const player = new Player(engine, input, collision, audio);
+  const interaction = new Interaction({ engine, player, input, collision, hud, audio, xr: null });
+
+  const world = createWorld({ engine, collision, audio, interaction, player, hud });
+  player.surfaceAt = world.surfaceAt;
+  player.teleport(world.spawn.x, world.spawn.z, world.spawn.yaw);
+  interaction.xr = new XRControllers(engine, player, world.textures.badge);
+
+  // order matters: read input -> move player -> interact -> update world -> audio/UI
+  engine.addSystem(input);
+  engine.addSystem(player);
+  engine.addSystem(interaction);
+  engine.addSystem({ update: (dt, t) => world.update(dt, t) });
+  engine.addSystem(audio);
+  engine.addSystem(hud);
+
+  // ---- start screen wiring ----
+  const vrSlot = $('vr-slot');
+  vrSlot.appendChild(engine.createVRButton());
+  $('btn-start').textContent = input.isTouch ? 'ENTER (TOUCH)' : 'ENTER (KEYBOARD + MOUSE)';
+
+  $('btn-start').addEventListener('click', () => {
+    input.enabled = true; audio.start(); hud.show(true);
+    overlay.classList.add('hidden');
+    input.requestLock();
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (!input.locked && !input.isTouch && !engine.isVR && input.enabled) {
+      input.enabled = false; hud.show(false); hud.setPrompt('');
+      $('btn-start').textContent = 'RESUME';
+      overlay.classList.remove('hidden');
+    }
+  });
+
+  const xr = engine.renderer.xr;
+  xr.addEventListener('sessionstart', () => {
+    input.enabled = true; audio.start(); hud.show(false);
+    world.lights.setPoolSize(CONFIG.lights.poolVR);
+    overlay.classList.add('hidden');
+  });
+  xr.addEventListener('sessionend', () => {
+    input.enabled = false; world.lights.setPoolSize(CONFIG.lights.poolDesktop);
+    overlay.classList.remove('hidden');
+  });
+
+  // ---- capability report ----
+  status(`Audio ready (${Math.round(audio.ctx.sampleRate / 1000)} kHz, synthesized, no files)`);
+  if (navigator.xr) {
+    navigator.xr.isSessionSupported('immersive-vr').then((ok) =>
+      status(ok ? 'WebXR immersive VR: supported. Press the VR button.' : 'WebXR immersive VR: not available on this device/browser.', ok ? 'ok' : 'warn'),
+    ).catch(() => status('WebXR check failed.', 'warn'));
+  } else status('WebXR not present (normal on phones/desktops without VR). You can still play with keyboard/touch.', 'warn');
+
+  $('loading').hidden = true;
+  $('actions').hidden = false;
+  engine.start();
+  window.__arco = { engine, player, world, audio, collision };   // handy in the browser console
+}
+
+boot().catch(fail);
+
+return {  };
+})();
+</script>
+</body>
+</html>
